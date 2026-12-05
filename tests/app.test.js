@@ -194,6 +194,239 @@ describe('app: twitch channel', () => {
   });
 });
 
+describe('app: Twitch moderation notifications', () => {
+  async function joinModeratedChannel({ subscriptionStatus = 202, browserSetup, asModerator = false } = {}) {
+    const a = await boot({
+      storage: { twitch_access_token: 'moderation-token' },
+      routes: [
+        ['/oauth2/validate', () => ({ client_id: 'test-twitch-client', scopes: [
+          'channel:manage:moderators', 'channel:moderate', 'moderator:manage:automod',
+        ] })],
+        ['api.twitch.tv/helix/users', () => ({ data: [{ id: asModerator ? '2000' : '1000', login: 'signed-in' }] })],
+        ['/eventsub/subscriptions', () => ({ status: subscriptionStatus, ok: subscriptionStatus === 202, json: async () => ({}) })],
+      ],
+      browserSetup,
+    });
+    await a.tick(3);
+    stubTwitchApis(a);
+    a.fetch.route('/helix/users?login=broadcaster', () => ({ data: [{ id: '1000' }] }));
+    const irc = await joinTwitch(a, 'broadcaster', { stub: false });
+    if(asModerator) {
+      irc.emit('@room-id=1000 :tmi.twitch.tv ROOMSTATE #broadcaster\r\n');
+      irc.emit('@mod=1 :tmi.twitch.tv USERSTATE #broadcaster\r\n');
+    }
+    const events = a.ws.byUrl('eventsub.wss.twitch.tv').pop();
+    events.open();
+    events.emit(JSON.stringify({ metadata: { message_type: 'session_welcome' }, payload: {
+      session: { id: 'session-1', keepalive_timeout_seconds: 10 },
+    } }));
+    await a.tick(2);
+    const notify = (type, id, fields) => events.emit(JSON.stringify({
+      metadata: { message_type: 'notification', message_id: id },
+      payload: { subscription: { type }, event: { broadcaster_user_id: '1000', ...fields } },
+    }));
+    return { a, irc, events, notify };
+  }
+
+  it('attributes a bot ban and merges it with the IRC notice in either arrival order', async () => {
+    const { a, irc, notify } = await joinModeratedChannel();
+    const types = a.fetch.callsTo('/eventsub/subscriptions').map(call => JSON.parse(call.options.body).type);
+    assertEqual(types.join(','), 'channel.ban,automod.message.hold,automod.message.update');
+    for(const [login, ircFirst] of [['spammer', true], ['second', false]]) {
+      const time = Date.now();
+      const clear = () => irc.emit(`@tmi-sent-ts=${time} :tmi.twitch.tv CLEARCHAT #broadcaster :${login}\r\n`);
+      const ban = () => notify('channel.ban', login, {
+        user_login: login, moderator_user_name: 'SpamBot', is_permanent: true,
+        banned_at: new Date(time).toISOString(),
+      });
+      if(ircFirst) clear();
+      ban();
+      if(!ircFirst) clear();
+      ban();
+    }
+    a.flush();
+    assertEqual(a.$$('#feed .event').length, 2);
+    assertIncludes(a.$('#feed').textContent, 'spammer was banned by SpamBot.');
+    assertIncludes(a.$('#feed').textContent, 'second was banned by SpamBot.');
+    notify('channel.ban', 'timeout', {
+      user_login: 'third', moderator_user_login: 'timeoutbot', is_permanent: false,
+      banned_at: '2026-12-04T00:00:00Z', ends_at: '2026-12-04T00:01:00Z',
+    });
+    a.flush();
+    assertIncludes(a.$('#feed').textContent, 'third was timed out for 60s by timeoutbot.');
+  });
+
+  it('reviews holds using the signed-in moderator and removes holds reviewed elsewhere', async () => {
+    const { a, events, notify } = await joinModeratedChannel();
+    a.fetch.route('/moderation/automod/message', () => a.fetch.json({}, 204));
+    const hold = (id) => notify('automod.message.hold', id, {
+      message_id: id, user_id: 'viewer-id', user_name: 'Viewer', message: { text: '<img> held text' },
+    });
+    for(const [id, action, button] of [['one', 'ALLOW', 0], ['two', 'DENY', 1]]) {
+      hold(id);
+      assertIncludes(a.$('#twitch-automod').textContent, '<img> held text');
+      assertEqual(a.$$('#twitch-automod img').length, 0);
+      a.$$('#twitch-automod button')[button].click();
+      await a.tick(2);
+      const request = a.fetch.callsTo('/moderation/automod/message').at(-1);
+      const body = JSON.parse(request.options.body);
+      assertEqual(body.user_id, '1000');
+      assertEqual(body.msg_id, id);
+      assertEqual(body.action, action);
+      assertEqual(a.$('#twitch-automod').hidden, true);
+    }
+    hold('three');
+    notify('automod.message.update', 'review-three', { message_id: 'three', status: 'approved' });
+    assertEqual(a.$('#twitch-automod').hidden, true);
+    hold('four');
+    a.click('#jb-twitch');
+    assertEqual(events.readyState, 3);
+    assertEqual(a.$('#twitch-automod').hidden, true);
+  });
+
+  it('keeps a failed review actionable and clears a hold Twitch no longer has', async () => {
+    const { a, notify } = await joinModeratedChannel();
+    notify('automod.message.hold', 'hold', {
+      message_id: 'held', user_login: 'viewer', message: { text: 'held text' },
+    });
+    let rejectReview;
+    a.fetch.route('/moderation/automod/message', () => new Promise((_, reject) => { rejectReview = reject; }));
+    const button = a.$('#twitch-automod button');
+    button.click();
+    a.click('#twitch-automod button');
+    assertEqual(a.fetch.callsTo('/moderation/automod/message').length, 1);
+    rejectReview(new Error('offline'));
+    await a.tick(2);
+    assertIncludes(a.$('#twitch-automod').textContent, 'Try again');
+    for(const message of ['Try later', null]) {
+      a.fetch.route('/moderation/automod/message', () => a.fetch.json({ message }, 429));
+      button.click();
+      await a.tick(2);
+      assertIncludes(a.$('#twitch-automod').textContent, message || '429');
+    }
+    a.fetch.route('/moderation/automod/message', () => ({
+      status: 502, ok: false, json: async () => { throw new SyntaxError('Bad gateway'); },
+    }));
+    button.click();
+    await a.tick(2);
+    assertIncludes(a.$('#twitch-automod').textContent, '502');
+    a.fetch.route('/moderation/automod/message', () => a.fetch.json({}, 400));
+    a.$$('#twitch-automod button')[1].click();
+    await a.tick(2);
+    assertEqual(a.$('#twitch-automod').hidden, true);
+    notify('automod.message.hold', 'hold-2', { message_id: 'held-2', user_login: 'viewer' });
+    a.fetch.route('/moderation/automod/message', () => a.fetch.json({}, 404));
+    a.$('#twitch-automod button').click();
+    await a.tick(2);
+    assertEqual(a.$('#twitch-automod').hidden, true);
+  });
+
+  it('lets channel moderators review holds without subscribing to broadcaster-only ban events', async () => {
+    const { a, events, notify } = await joinModeratedChannel({ asModerator: true });
+    assertEqual(a.fetch.callsTo('/eventsub/subscriptions').length, 2);
+    notify('automod.message.hold', 'foreign', { broadcaster_user_id: 'elsewhere', message_id: 'foreign' });
+    assertEqual(a.$('#twitch-automod').hidden, true);
+    const event = { message_id: 'held', user_login: 'viewer' };
+    notify('automod.message.hold', null, event);
+    notify('automod.message.hold', 'duplicate-hold', event);
+    assertEqual(a.$$('#twitch-automod article').length, 1);
+    let complete;
+    a.fetch.route('/moderation/automod/message', () => new Promise(resolve => { complete = resolve; }));
+    a.$$('#twitch-automod button')[1].click();
+    notify('automod.message.update', 'denied', { ...event, status: 'denied' });
+    notify('automod.message.hold', 'late-hold', event);
+    complete(a.fetch.json({}, 204));
+    await a.tick(2);
+    assertEqual(a.$('#twitch-automod').hidden, true);
+    assertEqual(JSON.parse(a.fetch.callsTo('/moderation/automod/message')[0].options.body).user_id, '2000');
+    for(let i = 0; i < 520; i++) notify('automod.message.update', `expired-${i}`, { message_id: `expired-${i}`, status: 'approved' });
+    a.click('#btn-twitch');
+    assertEqual(events.readyState, 3);
+  });
+
+  it('transfers moderation subscriptions on reconnect and retries an unexpected socket drop', async () => {
+    const timers = new Map();
+    const { a, irc, events, notify } = await joinModeratedChannel({
+      browserSetup(window) {
+        const schedule = window.setTimeout.bind(window);
+        window.setTimeout = (callback, delay, ...args) => {
+          const id = schedule(callback, delay, ...args);
+          timers.set(delay, callback);
+          return id;
+        };
+      },
+    });
+    const emit = (socket, message_type, payload) => socket.emit(JSON.stringify({ metadata: { message_type }, payload }));
+    irc.close();
+    timers.get(2000)();
+    assertEqual(events.readyState, 1);
+    events.emit('invalid JSON');
+    events.emit('{}');
+    emit(events, 'session_keepalive', {});
+    const reconnect_url = 'wss://eventsub.wss.twitch.tv/ws?reconnect=test';
+    emit(events, 'session_reconnect', { session: { reconnect_url } });
+    a.ws.byUrl('reconnect=test').pop().close();
+    emit(events, 'session_reconnect', { session: { reconnect_url } });
+    const replacement = a.ws.byUrl('reconnect=test').pop();
+    assertEqual(events.readyState, 1);
+    notify('automod.message.hold', 'hold', { message_id: 'held', user_name: 'viewer' });
+    replacement.open();
+    emit(replacement, 'session_welcome', { session: { id: 'session-1' } });
+    assertEqual(events.readyState, 3);
+    emit(events, 'session_keepalive', {});
+    assertEqual(a.fetch.callsTo('/eventsub/subscriptions').length, 3);
+    emit(replacement, 'revocation', { subscription: { type: 'automod.message.hold' } });
+    assertEqual(a.$('#twitch-automod').hidden, true);
+    timers.get(31000)();
+    assertEqual(replacement.readyState, 3);
+    const WebSocket = a.window.WebSocket;
+    a.window.WebSocket = class { constructor() { throw new Error('Network unavailable'); } };
+    timers.get(5000)();
+    a.window.WebSocket = WebSocket;
+    timers.get(5000)();
+    assertEqual(a.ws.byUrl('eventsub.wss.twitch.tv').length, 4);
+    timers.get(30000)();
+    assertEqual(a.ws.byUrl('eventsub.wss.twitch.tv').pop().readyState, 3);
+    timers.get(5000)();
+    const retry = a.ws.byUrl('eventsub.wss.twitch.tv').pop();
+    const finishSubscriptions = [];
+    a.fetch.route('/eventsub/subscriptions', () => new Promise(resolve => finishSubscriptions.push(resolve)));
+    emit(retry, 'session_welcome', { session: { id: 'retry' } });
+    emit(retry, 'session_reconnect', { session: { reconnect_url } });
+    const next = a.ws.byUrl('reconnect=test').pop();
+    a.click('#jb-twitch');
+    finishSubscriptions.forEach(finish => finish(a.fetch.json({}, 202)));
+    await a.tick(2);
+    assertEqual(next.readyState, 3);
+  });
+
+  it('reports subscription authorization failures and falls back to IRC notices', async () => {
+    const { a, irc, events } = await joinModeratedChannel({ subscriptionStatus: 403 });
+    assertEqual(events.readyState, 3);
+    irc.emit('@ban-duration=60 :tmi.twitch.tv CLEARCHAT #broadcaster :viewer\r\n');
+    a.flush();
+    assertIncludes(a.$('#feed').textContent, 'ban and timeout attribution unavailable');
+    assertIncludes(a.$('#feed').textContent, 'some AutoMod notifications are unavailable');
+    assertIncludes(a.$('#feed').textContent, 'viewer was timed out for 60s');
+  });
+
+  it('ignores a Twitch identity lookup that completes after disconnect', async () => {
+    let finishIdentity;
+    const a = await boot({
+      storage: { twitch_access_token: 'old-token' },
+      routes: [
+        ['/oauth2/validate', () => ({ client_id: 'test-twitch-client', scopes: [] })],
+        ['api.twitch.tv/helix/users', () => new Promise(resolve => { finishIdentity = resolve; })],
+      ],
+    });
+    assertEqual(a.$('#twitch-eventsub-notice').hidden, false);
+    a.click('#btn-twitch');
+    finishIdentity({ data: [{ id: 'old-id', login: 'old-user' }] });
+    await a.tick(2);
+    assertEqual(a.api().S.twitchUserId, null);
+  });
+});
+
 describe('app: kick channel', () => {
   it('joins, subscribes to the chatroom and renders messages', async () => {
     const a = await boot();
