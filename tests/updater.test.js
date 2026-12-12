@@ -1,4 +1,26 @@
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const updater = require('../updater');
+
+describe('updater: Windows installer', () => {
+  it('enables shortcut retention for installers opened without update flags', () => {
+    const { build } = require('../package.json');
+    assertEqual(build.nsis.allowToChangeInstallationDirectory, true);
+    assertEqual(build.nsis.include, 'build/keep-taskbar-pin.nsh');
+    const include = readFileSync(path.resolve(__dirname, '..', build.nsis.include), 'utf8');
+    assert(
+      /!macro customHeader\b[^]*!undef \/noerrors allowToChangeInstallationDirectory\s*!macroend/.test(include),
+      'the installer header must enable shortcut retention after the directory page is defined'
+    );
+
+    const templates = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis');
+    const installer = readFileSync(path.join(templates, 'installer.nsi'), 'utf8');
+    assert(
+      /!include "assistedInstaller\.nsh"[^]*!insertmacro customHeader[^]*!include "installUtil\.nsh"/.test(installer),
+      'the builder must define the directory page before applying the header and compiling shortcut retention'
+    );
+  });
+});
 
 function release(overrides = {}) {
   return {

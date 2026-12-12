@@ -1,6 +1,6 @@
 {
   "name": "friendly-chat",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "description": "Multi-platform stream chat merger for Twitch, Kick and YouTube",
   "author": {
     "name": "JRBlaze"
@@ -57,6 +57,7 @@
       "category": "Network"
     },
     "nsis": {
+      "include": "build/keep-taskbar-pin.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
