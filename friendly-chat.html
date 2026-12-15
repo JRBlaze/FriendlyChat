@@ -375,6 +375,9 @@ html[data-animations="off"] .msg,html[data-animations="off"] .sys-msg{animation:
 .send-input{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;font-family:'DM Sans',sans-serif;color:var(--text);outline:none;transition:border-color 0.2s;}
 .send-input:focus{border-color:var(--border2);}
 .send-input::placeholder{color:var(--text-dim);}
+.draft-emotes{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;}
+.draft-emotes[hidden]{display:none;}
+.draft-emotes img{max-height:22px;max-width:44px;}
 .send-input:disabled{opacity:0.4;cursor:not-allowed;}
 .emote-btn{width:34px;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.15s;line-height:1;}
 .emote-btn:hover{border-color:var(--border2);color:var(--text);background:var(--surface3);}
@@ -681,6 +684,7 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
           <span class="t-chip kick-t" id="tc-kick">KICK</span>
           <span class="send-hint hidden" id="send-hint">YouTube: send from the YouTube panel</span>
         </div>
+        <div class="draft-emotes" id="draft-emotes" aria-label="Emotes in message" hidden></div>
         <div class="send-row">
           <button class="emote-btn" id="emote-btn" title="Browse emotes">😊</button>
           <input type="text" class="send-input" id="send-input" placeholder="Type a message..." disabled autocomplete="off" />
@@ -5426,6 +5430,7 @@ document.getElementById('quick-emotes').addEventListener('click', e => {
   input.value = before + (before && !/\s$/.test(before) ? ' ' : '') + item.name + ' ' + after;
   input.focus();
   input.setSelectionRange(input.value.length - after.length, input.value.length - after.length);
+  renderDraftEmotes();
 });
 let quickResizeObserver = null;
 if(window.ResizeObserver) {
@@ -5663,6 +5668,7 @@ function applyAutocomplete(index) {
     input.setSelectionRange(newPos, newPos);
   }
 
+  renderDraftEmotes();
   closeAutocomplete();
   input.focus();
 }
@@ -5742,7 +5748,9 @@ function openUserMenu(e, el) {
   const messageId = el.closest('.msg')?.dataset.msgId || '';
   actions.push({ label: '↩ Reply', run: () => replyToUser(name, platform, messageId) });
   actions.push({ label: 'Copy message', run: async () => {
-    const text = el.closest('.msg')?.dataset.rawText || '';
+    const row = el.closest('.msg');
+    rememberCopiedEmotes(row);
+    const text = plainEmoteCodes(row.dataset.rawText);
     try { await navigator.clipboard.writeText(text); showToast('Message copied'); }
     catch(_) { showToast('Could not copy message'); }
   } });
@@ -5828,6 +5836,7 @@ let pendingReply = null;
 function replyToUser(name, platform = '', messageId = '') {
   const input = document.getElementById('send-input');
   input.value = `@${name} `;
+  renderDraftEmotes();
   pendingReply = (platform === 'twitch' && messageId)
     ? { platform, messageId, prefix: `@${name} ` }
     : null;
@@ -6189,6 +6198,7 @@ function sendMsg() {
   sentMessageHistory.splice(100);
   recallIndex = -1;
   input.value = '';
+  renderDraftEmotes();
   closeAutocomplete();
   if(!command) targets.forEach(p => sendToPlatform(p, text));
   // One send, one thread. The next message is a new message unless the viewer
@@ -6306,6 +6316,54 @@ async function sendKick(text) {
 const sentMessageHistory = [];
 let recallIndex = -1, recallDraft = '';
 const sendInputEl = document.getElementById('send-input');
+const copiedEmotes = new Map();
+function plainEmoteCodes(text) {
+  return text.replace(/\[emote:\d+:([^\]]+)\]/g, '$1');
+}
+
+function rememberCopiedEmotes(content) {
+  copiedEmotes.clear();
+  for(const img of content.querySelectorAll('img.chat-emote')) {
+    copiedEmotes.set(img.alt, img.src);
+  }
+}
+
+function renderDraftEmotes() {
+  const preview = document.getElementById('draft-emotes');
+  preview.replaceChildren();
+  for(const code of sendInputEl.value.split(/\s+/)) {
+    const url = findEmoteByName(code)?.url || copiedEmotes.get(code);
+    if(!url) continue;
+    const image = document.createElement('img');
+    image.src = url;
+    image.alt = image.title = code;
+    preview.append(image);
+  }
+  preview.hidden = !preview.childElementCount;
+}
+
+document.getElementById('feed').addEventListener('copy', event => {
+  const selection = window.getSelection();
+  if(!selection.rangeCount || selection.isCollapsed) return;
+  const selected = selection.getRangeAt(0).cloneContents();
+  const emotes = selected.querySelectorAll('img.chat-emote');
+  if(!emotes.length) return;
+  rememberCopiedEmotes(selected);
+  for(const image of emotes) image.replaceWith(image.alt);
+  event.clipboardData.setData('text/plain', selected.textContent);
+  event.preventDefault();
+});
+
+sendInputEl.addEventListener('paste', event => {
+  const text = event.clipboardData.getData('text/plain');
+  const codes = plainEmoteCodes(text);
+  if(text === codes) return;
+  event.preventDefault();
+  sendInputEl.setRangeText(codes.replace(/[\r\n]/g, ''), sendInputEl.selectionStart, sendInputEl.selectionEnd, 'end');
+  sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+sendInputEl.addEventListener('input', renderDraftEmotes);
 sendInputEl.addEventListener('input', updateAutocomplete);
 sendInputEl.addEventListener('keydown', e => {
   if(acKeyNav(e)) return;
@@ -6317,6 +6375,7 @@ sendInputEl.addEventListener('keydown', e => {
     e.preventDefault();
     recallIndex = e.key === 'ArrowUp' ? Math.min(recallIndex + 1, sentMessageHistory.length - 1) : recallIndex - 1;
     sendInputEl.value = recallIndex < 0 ? recallDraft : sentMessageHistory[recallIndex];
+    renderDraftEmotes();
     sendInputEl.setSelectionRange(sendInputEl.value.length, sendInputEl.value.length);
     return;
   }
