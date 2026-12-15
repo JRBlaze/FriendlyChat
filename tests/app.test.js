@@ -1107,8 +1107,42 @@ describe('app: preferences that persist', () => {
     await a.tick(1);
 
     const options = [...a.$('#hist-twitch').options].map(o => o.value);
-    assertEqual(options, ['', 'secondchannel', 'firstchannel']);
+    assertEqual(options, ['', 'secondchannel', 'firstchannel', 'Remove secondchannel', 'Remove firstchannel']);
     assertEqual(a.$('#hist-kick').options.length, 1);
+  });
+
+  it('removes individual recents and confirms clearing history without leaving chat', async () => {
+    const key = 'recent_chat_channels_v1';
+    const video = 'https://www.youtube.com/watch?v=AbCdEfGhIjK';
+    const a = await boot({ storage: { [key]: JSON.stringify({
+      twitch: ['first', { name: 'second' }], kick: ['first'], youtube: [video]
+    }) } });
+    a.click('.skip-btn');
+    stubTwitchApis(a);
+    function choose(platform, value) {
+      const select = a.$('#hist-' + platform);
+      select.value = value;
+      select.dispatchEvent(new a.window.Event('change'));
+      assertEqual(select.value, '');
+    }
+    choose('twitch', 'second');
+    await a.tick(2);
+    choose('twitch', 'Remove second');
+    choose('youtube', 'Remove ' + video);
+    assertEqual(JSON.parse(a.window.localStorage.getItem(key)), {
+      twitch: ['first'], kick: ['first'], youtube: []
+    });
+    assert(a.$('#hist-youtube').disabled);
+    assertEqual(a.$('#hist-twitch').options.length, 3);
+    a.click('#settings-btn');
+    a.window.confirm = () => false;
+    a.click('#set-clear-recents');
+    assert(a.window.localStorage.getItem(key));
+    a.window.confirm = () => true;
+    a.click('#set-clear-recents');
+    assertEqual(a.window.localStorage.getItem(key), null);
+    for(const p of ['twitch', 'kick', 'youtube']) assert(a.$('#hist-' + p).disabled);
+    assertEqual(a.api().S.channels.twitch, 'second');
   });
 
   it('keeps a pasted youtube url intact in recents', async () => {
