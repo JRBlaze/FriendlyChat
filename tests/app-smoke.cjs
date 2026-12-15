@@ -57,6 +57,25 @@ app.whenReady().then(async()=> {
   `);
   for(const width of [1280,800,520]) {
     window.setContentSize(width,800);await pause(150);
+    assert(await window.webContents.executeJavaScript(`(() => {
+      const triggers = [...document.querySelectorAll('.recent-channel-select')];
+      triggers[0].closest('details').open = true;
+      return triggers.length === 3 && triggers.every(b => {
+        const r = b.getBoundingClientRect(), parent = b.parentElement.getBoundingClientRect();
+        return b.textContent === 'Recent' && r.width > 0 && r.right <= parent.right && b.scrollWidth <= b.clientWidth;
+      });
+    })()`), 'Recent label fits at ' + width);
+    assert(await window.webContents.executeJavaScript(`(() => {
+      rememberRecentChannel('twitch', 'fixture');
+      const trigger = document.querySelector('#hist-twitch');
+      trigger.click();
+      const list = document.querySelector('#list-twitch');
+      const name = list.querySelector('.recent-open').getBoundingClientRect();
+      const x = list.querySelector('.recent-remove').getBoundingClientRect();
+      const valid = list.matches(':popover-open') && name.width > 0 && x.left >= name.right && x.right <= innerWidth;
+      list.hidePopover();
+      return valid;
+    })()`), 'Recent removal button is to the right at ' + width);
     const geometry=await window.webContents.executeJavaScript(`(()=>{
       const bar=document.getElementById('quick-emotes'),bounds=bar.getBoundingClientRect();
       return {bar:{left:bounds.left,right:bounds.right},buttons:[...bar.querySelectorAll('button')].map(button=>{const r=button.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top};}),notices:[...document.querySelectorAll('.sys-msg')].map(row=>({width:row.clientWidth,scroll:row.scrollWidth,font:getComputedStyle(row).fontSize,style:getComputedStyle(row).fontStyle})),node:typeof require,extension:typeof chrome?.runtime?.id};

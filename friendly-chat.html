@@ -170,7 +170,15 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);hei
 .plat-tag.youtube{color:var(--youtube);background:var(--youtube-dim);}
 .ch-wrap input{flex:1;background:transparent;border:none;outline:none;padding:0 9px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--text);height:34px;min-width:0;}
 .ch-wrap input::placeholder{color:var(--text-dim);}
-.recent-channel-select{width:84px;height:34px;border:0;border-left:1px solid var(--border);background:transparent;color:var(--text-muted);font-size:11px;font-family:'DM Sans',sans-serif;padding:0 22px 0 8px;outline:none;cursor:pointer;flex-shrink:0;}
+.recent-channel-select{display:flex;align-items:center;justify-content:center;gap:8px;min-width:84px;height:34px;border:0;border-left:1px solid var(--border);background:transparent;color:var(--text-muted);font:12px 'DM Sans',sans-serif;padding:0 10px;white-space:nowrap;cursor:pointer;flex-shrink:0;}
+.recent-channel-select::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);}
+.recent-list{position:fixed;inset:auto;margin:0;width:min(310px,calc(100vw - 16px));overflow:auto;padding:4px;background:var(--surface);color:var(--text);border:1px solid var(--border2);border-radius:9px;box-shadow:0 8px 24px #0004;}
+.recent-row{display:flex;align-items:center;gap:4px;}
+.recent-row button{background:transparent;color:inherit;border:0;border-radius:5px;height:34px;cursor:pointer;}
+.recent-open{flex:1;min-width:0;padding:0 9px;font:12px 'DM Sans',sans-serif;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.recent-open:hover,.recent-open:focus-visible{background:var(--surface3);}
+.recent-row .recent-remove{width:34px;font-size:18px;color:var(--text-muted);}
+.recent-remove:hover,.recent-remove:focus-visible{color:var(--youtube);background:var(--youtube-dim);}
 .recent-channel-select:hover,.recent-channel-select:focus{background:var(--surface3);color:var(--text);}
 .recent-channel-select:disabled{opacity:0.45;cursor:default;}
 .join-btn{padding:0 12px;height:34px;border-radius:0;border:none;border-left:1px solid var(--border);background:transparent;color:var(--text-muted);font-size:11px;font-weight:500;font-family:'DM Sans',sans-serif;cursor:pointer;transition:all 0.15s;white-space:nowrap;flex-shrink:0;}
@@ -601,19 +609,22 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
         <div class="ch-wrap" id="cw-twitch">
           <span class="plat-tag twitch">TWITCH</span>
           <input type="text" id="ci-twitch" placeholder="channel name" autocomplete="off" />
-          <select class="recent-channel-select" id="hist-twitch" title="Recent Twitch channels"></select>
+          <button class="recent-channel-select" id="hist-twitch" popovertarget="list-twitch" aria-label="Recent Twitch channels">Recent</button>
+          <div class="recent-list" id="list-twitch" popover></div>
           <button class="join-btn" id="jb-twitch">Join</button>
         </div>
         <div class="ch-wrap" id="cw-kick">
           <span class="plat-tag kick">KICK</span>
           <input type="text" id="ci-kick" placeholder="channel name" autocomplete="off" />
-          <select class="recent-channel-select" id="hist-kick" title="Recent Kick channels"></select>
+          <button class="recent-channel-select" id="hist-kick" popovertarget="list-kick" aria-label="Recent Kick channels">Recent</button>
+          <div class="recent-list" id="list-kick" popover></div>
           <button class="join-btn" id="jb-kick">Join</button>
         </div>
         <div class="ch-wrap" id="cw-youtube">
           <span class="plat-tag youtube">YOUTUBE</span>
           <input type="text" id="ci-youtube" placeholder="channel name, @handle or live URL" autocomplete="off" />
-          <select class="recent-channel-select" id="hist-youtube" title="Recent YouTube channels"></select>
+          <button class="recent-channel-select" id="hist-youtube" popovertarget="list-youtube" aria-label="Recent YouTube channels">Recent</button>
+          <div class="recent-list" id="list-youtube" popover></div>
           <button class="join-btn" id="jb-youtube">Join</button>
         </div>
       </div>
@@ -2413,18 +2424,13 @@ ALL_PLATFORMS.forEach(platform => {
   document.getElementById(`jb-${platform}`)?.addEventListener('click', () => {
     if(S.channels[platform]) leaveCh(platform); else joinCh(platform);
   });
-  document.getElementById(`hist-${platform}`)?.addEventListener('change', event => {
-    const option = event.target.selectedOptions[0];
-    if(option.hasAttribute('data-remove')) {
-      const cache = loadRecentChannelCache();
-      cache[platform] = cache[platform].filter(item =>
-        normalizeChannelFor(platform, item?.name || item) !== option.dataset.remove
-      );
-      saveRecentChannelCache(cache);
-      renderRecentChannelMenu(platform);
-      return;
-    }
-    openRecentChannel(platform, event.target.value);
+  const trigger = document.getElementById(`hist-${platform}`);
+  trigger.addEventListener('click', () => {
+    const menu = document.getElementById(`list-${platform}`);
+    const {right, bottom} = trigger.getBoundingClientRect();
+    menu.style.left = Math.max(8, right - 310) + 'px';
+    menu.style.top = bottom + 4 + 'px';
+    menu.style.maxHeight = Math.min(350, window.innerHeight - bottom - 12) + 'px';
   });
   document.getElementById(`fc-${platform}`)?.addEventListener('click', () => toggleFilter(platform));
   document.getElementById(`mjp-${platform}`)?.addEventListener('click', () => toggleMultiJoinTarget(platform));
@@ -2548,27 +2554,38 @@ function rememberRecentChannel(platform, channel) {
 }
 
 function renderRecentChannelMenu(platform) {
-  const select = document.getElementById(`hist-${platform}`);
-  if(!select) return;
-  const channels = (loadRecentChannelCache()[platform] || [])
-    .map(item => normalizeChannelFor(platform, item?.name || item))
-    .filter(Boolean);
-
-  select.innerHTML = `<option value="">Recent</option>` + channels.map(channel =>
-    `<option value="${escapeHtml(channel)}">${escapeHtml(channel)}</option>`
-  ).join('');
-  if(channels.length) {
-    const group = document.createElement('optgroup');
-    group.label = 'Remove from recent channels';
-    for(const channel of channels) {
-      const option = new Option('Remove ' + channel);
-      option.dataset.remove = channel;
-      group.append(option);
-    }
-    select.append(group);
+  const trigger = document.getElementById(`hist-${platform}`);
+  const menu = document.getElementById(`list-${platform}`);
+  const channelName = item => normalizeChannelFor(platform, item?.name || item);
+  const channels = loadRecentChannelCache()[platform].map(channelName).filter(Boolean);
+  trigger.disabled = channels.length === 0;
+  menu.replaceChildren();
+  for(const channel of channels) {
+    const row = document.createElement('div');
+    row.className = 'recent-row';
+    const open = document.createElement('button');
+    open.className = 'recent-open';
+    open.textContent = open.title = channel;
+    open.onclick = () => {
+      menu.hidePopover();
+      openRecentChannel(platform, channel);
+    };
+    const remove = document.createElement('button');
+    remove.className = 'recent-remove';
+    remove.textContent = '×';
+    remove.title = `Remove ${channel} from recent channels`;
+    remove.setAttribute('aria-label', remove.title);
+    remove.onclick = () => {
+      if(!window.confirm(`Remove “${channel}” from your recent ${CFG[platform].name} channels? This won't close any open chats.`)) return;
+      const cache = loadRecentChannelCache();
+      cache[platform] = cache[platform].filter(item => channelName(item) !== channel);
+      saveRecentChannelCache(cache);
+      menu.hidePopover();
+      renderRecentChannelMenu(platform);
+    };
+    row.append(open, remove);
+    menu.append(row);
   }
-  select.disabled = channels.length === 0;
-  select.value = '';
 }
 
 document.getElementById('set-clear-recents').addEventListener('click', () => {
@@ -2584,8 +2601,6 @@ function renderRecentChannelMenus() {
 
 function openRecentChannel(platform, channel) {
   const normalized = normalizeChannelFor(platform, channel);
-  const select = document.getElementById(`hist-${platform}`);
-  if(select) select.value = '';
   if(!normalized) return;
 
   document.getElementById(`ci-${platform}`).value = normalized;
