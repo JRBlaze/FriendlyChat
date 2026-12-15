@@ -1106,9 +1106,10 @@ describe('app: preferences that persist', () => {
     a.click('#jb-twitch');
     await a.tick(1);
 
-    const options = [...a.$('#hist-twitch').options].map(o => o.value);
-    assertEqual(options, ['', 'secondchannel', 'firstchannel', 'Remove secondchannel', 'Remove firstchannel']);
-    assertEqual(a.$('#hist-kick').options.length, 1);
+    const menu = a.$('#list-twitch');
+    assertEqual([...menu.querySelectorAll('.recent-open')].map(o => o.textContent), ['secondchannel', 'firstchannel']);
+    assertEqual(menu.querySelectorAll('.recent-remove').length, 2);
+    assert(a.$('#hist-kick').disabled);
   });
 
   it('removes individual recents and confirms clearing history without leaving chat', async () => {
@@ -1119,21 +1120,30 @@ describe('app: preferences that persist', () => {
     }) } });
     a.click('.skip-btn');
     stubTwitchApis(a);
-    function choose(platform, value) {
-      const select = a.$('#hist-' + platform);
-      select.value = value;
-      select.dispatchEvent(new a.window.Event('change'));
-      assertEqual(select.value, '');
+    const closed = [];
+    for(const platform of ['twitch', 'youtube']) {
+      a.$('#list-' + platform).hidePopover = () => closed.push(platform);
     }
-    choose('twitch', 'second');
+    a.click('#hist-twitch');
+    a.click('#list-twitch .recent-row:last-child .recent-open');
     await a.tick(2);
-    choose('twitch', 'Remove second');
-    choose('youtube', 'Remove ' + video);
+    const before = a.window.localStorage.getItem(key);
+    const prompts = [];
+    a.window.confirm = message => { prompts.push(message); return false; };
+    a.click('#list-twitch .recent-remove');
+    assertIncludes(prompts[0], 'second');
+    assertEqual(a.window.localStorage.getItem(key), before);
+    assertEqual(closed, ['twitch']);
+    a.window.confirm = message => { prompts.push(message); return true; };
+    a.click('#list-twitch .recent-remove');
+    a.click('#list-youtube .recent-remove');
+    assertIncludes(prompts[2], video);
+    assertEqual(closed, ['twitch','twitch','youtube']);
     assertEqual(JSON.parse(a.window.localStorage.getItem(key)), {
       twitch: ['first'], kick: ['first'], youtube: []
     });
     assert(a.$('#hist-youtube').disabled);
-    assertEqual(a.$('#hist-twitch').options.length, 3);
+    assertEqual(a.$('#list-twitch').children.length, 1);
     a.click('#settings-btn');
     a.window.confirm = () => false;
     a.click('#set-clear-recents');
@@ -1152,7 +1162,7 @@ describe('app: preferences that persist', () => {
     a.type('#ci-youtube', 'https://www.youtube.com/watch?v=AbCdEfGhIjK');
     a.click('#jb-youtube');
     await a.tick(3);
-    const options = [...a.$('#hist-youtube').options].map(o => o.value);
+    const options = [...a.$('#list-youtube').querySelectorAll('.recent-open')].map(o => o.textContent);
     assertIncludes(options.join('|'), 'AbCdEfGhIjK');
   });
 });
