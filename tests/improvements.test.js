@@ -377,9 +377,36 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     assert(clipboardEvent(input,'paste',{getData:()=> '[emote:123:Wave]'}));
     assertEqual(input.value,'Wave');
     assertEqual(preview.querySelector('img').alt,'Wave');
+    a.key('#send-input','Backspace');
+    assertEqual(input.value,'');
+    assert(preview.hidden);
     a.type('#send-input','plain text');
     assert(preview.hidden);
     assert(!input.classList.contains('has-inline-emotes'));
+  });
+  it('backspaces a single inline emote and leaves ordinary deletion to the input',async()=> {
+    const a=await boot(), S=auth(a);
+    S.nativeEmotes.twitch.Kappa={url:'https://example.com/kappa.png'};
+    const input=a.$('#send-input');
+    function backspace(start,end=start,options={}) {
+      a.type('#send-input','hi Kappa Kappa there');
+      input.setSelectionRange(start,end);
+      const event=new a.window.KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true,...options});
+      return !input.dispatchEvent(event);
+    }
+    assert(backspace(8));
+    assertEqual(input.value,'hi  Kappa there');
+    assertEqual(input.selectionStart,3);
+    assertEqual(a.$('#composer-display img').alt,'Kappa');
+    assert(backspace(5));
+    assertEqual(input.value,'hi  Kappa there');
+    assert(!backspace(2));
+    assert(!backspace(3));
+    assert(!backspace(3,5));
+    for(const key of ['isComposing','ctrlKey','metaKey','altKey']) {
+      assert(!backspace(8,8,{[key]:true}));
+      assertEqual(input.value,'hi Kappa Kappa there');
+    }
   });
   it('deletes the clicked message instead of a newer one on both platforms',async()=> {
     for(const platform of ['twitch','kick']) {

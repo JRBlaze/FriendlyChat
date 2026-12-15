@@ -6339,11 +6339,15 @@ const composerDisplay = document.getElementById('composer-display');
 function syncComposerScroll() {
   composerDisplay.scrollLeft = sendInputEl.scrollLeft;
 }
+function draftEmoteUrl(code) {
+  return findEmoteByName(code)?.url || copiedEmotes.get(code);
+}
+
 function renderDraftEmotes() {
   const contents = document.createDocumentFragment();
   let hasEmotes = false;
   for(const code of sendInputEl.value.split(/(\s+)/)) {
-    const url = findEmoteByName(code)?.url || copiedEmotes.get(code);
+    const url = draftEmoteUrl(code);
     if(!url) {
       contents.append(code);
       continue;
@@ -6387,6 +6391,19 @@ sendInputEl.addEventListener('input', renderDraftEmotes);
 sendInputEl.addEventListener('input', updateAutocomplete);
 sendInputEl.addEventListener('keydown', e => {
   if(acKeyNav(e)) return;
+  if(e.key === 'Backspace' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const { value, selectionStart, selectionEnd } = sendInputEl;
+    if(selectionStart === selectionEnd) {
+      const start = value.slice(0, selectionStart).search(/\S*$/);
+      const end = selectionStart + value.slice(selectionStart).split(/\s/, 1)[0].length;
+      if(start < selectionStart && draftEmoteUrl(value.slice(start, end))) {
+        e.preventDefault();
+        sendInputEl.setRangeText('', start, end, 'start');
+        sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+    }
+  }
   if((e.key === 'ArrowUp' || e.key === 'ArrowDown') && sentMessageHistory.length) {
     if(recallIndex < 0) {
       if(e.key === 'ArrowDown' || sendInputEl.selectionStart !== 0 && sendInputEl.value) return;

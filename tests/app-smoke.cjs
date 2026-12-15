@@ -67,9 +67,9 @@ app.whenReady().then(async()=> {
       const emote = image.getBoundingClientRect();
       const valid = image.alt === 'emote1' && emote.width > 0 && emote.left > box.left &&
         emote.right < box.right && emote.top >= box.top && emote.bottom <= box.bottom;
-      input.value = '';
-      input.dispatchEvent(new Event('input', {bubbles:true}));
-      return valid && display.hidden;
+      input.setSelectionRange(12,12);
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));
+      return valid && display.hidden && input.value === 'hello  friend' && input.selectionStart === 6;
     })()`), 'Emote renders inside the composer at ' + width);
     assert(await window.webContents.executeJavaScript(`(() => {
       const triggers = [...document.querySelectorAll('.recent-channel-select')];
