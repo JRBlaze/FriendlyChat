@@ -69,7 +69,12 @@ app.whenReady().then(async()=> {
         emote.right < box.right && emote.top >= box.top && emote.bottom <= box.bottom;
       input.setSelectionRange(12,12);
       input.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));
-      return valid && display.hidden && input.value === 'hello  friend' && input.selectionStart === 6;
+      const backspace = display.hidden && input.value === 'hello  friend' && input.selectionStart === 6;
+      input.value = 'hello emote1 friend';
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      input.setSelectionRange(6,6);
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));
+      return valid && backspace && display.hidden && input.value === 'hello  friend' && input.selectionStart === 6;
     })()`), 'Emote renders inside the composer at ' + width);
     assert(await window.webContents.executeJavaScript(`(() => {
       const triggers = [...document.querySelectorAll('.recent-channel-select')];
