@@ -366,8 +366,8 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     a.type('#send-input',copied);
     const inlineEmote=preview.querySelector('img');
     assertEqual(inlineEmote.alt,'Kappa');
-    assertIncludes(inlineEmote.previousSibling.textContent,'hello');
-    assertIncludes(inlineEmote.nextSibling.textContent,'friend');
+    assertIncludes(inlineEmote.previousSibling.previousSibling.textContent,'hello');
+    assertIncludes(inlineEmote.nextSibling.nextSibling.textContent,'friend');
     assert(input.classList.contains('has-inline-emotes'));
     input.scrollLeft=37;
     input.dispatchEvent(new a.window.Event('scroll'));
