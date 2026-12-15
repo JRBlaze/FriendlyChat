@@ -754,6 +754,10 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
         <input type="checkbox" id="set-rejoin-channels">
       </div>
       <div class="setting-row">
+        <label for="set-spellcheck">Check spelling in chat messages</label>
+        <input type="checkbox" id="set-spellcheck">
+      </div>
+      <div class="setting-row">
         <label for="set-clear-recents">Recent channels<small>Clear history for Twitch, Kick, and YouTube. Open chats stay connected.</small></label>
         <button class="settings-btn" id="set-clear-recents">Clear all</button>
       </div>
@@ -994,6 +998,7 @@ function loadSettings() {
     maxMessages:    clampNumber(stored.maxMessages, MAX_MESSAGES_MIN, MAX_MESSAGES_MAX, MAX_MESSAGES_DEFAULT),
     animations:     stored.animations !== undefined ? !!stored.animations : DEFAULT_SETTINGS.animations,
     rejoinChannels: stored.rejoinChannels === true,
+    spellcheck: stored.spellcheck !== false,
     autoUpdateCheck: stored.autoUpdateCheck !== undefined ? !!stored.autoUpdateCheck : DEFAULT_SETTINGS.autoUpdateCheck,
     skippedVersion: typeof stored.skippedVersion === 'string' ? stored.skippedVersion : '',
   };
@@ -1006,6 +1011,7 @@ function saveSettings() {
 }
 
 function applySettings() {
+  document.getElementById('send-input').spellcheck = settings.spellcheck;
   document.documentElement.dataset.animations = settings.animations ? 'on' : 'off';
   trimFeed();
   renderQuickEmotes();
@@ -6368,6 +6374,7 @@ function syncSettingsForm() {
   document.getElementById('set-nicknames').value        = settings.extraNicknames;
   document.getElementById('set-max-messages').value     = settings.maxMessages;
   document.getElementById('set-quick-emotes').checked   = settings.showQuickEmotes;
+  document.getElementById('set-spellcheck').checked = settings.spellcheck;
   document.getElementById('set-rejoin-channels').checked = settings.rejoinChannels;
   document.getElementById('set-animations').checked     = settings.animations;
   document.getElementById('set-auto-update').checked    = settings.autoUpdateCheck;
@@ -6400,6 +6407,11 @@ function closeSettings() {
 }
 
 document.getElementById('settings-btn').addEventListener('click', openSettings);
+document.getElementById('set-spellcheck').addEventListener('change', e => {
+  settings.spellcheck = e.target.checked;
+  document.getElementById('send-input').spellcheck = settings.spellcheck;
+  saveSettings();
+});
 document.getElementById('set-rejoin-channels').addEventListener('change', e => {
   settings.rejoinChannels = e.target.checked;
   saveSettings();

@@ -29,15 +29,16 @@ test('original Electron startup owns one server, loads the original app, and kee
     try {
     if(state !== undefined) fs.writeFileSync(statePath,state);
     const app=new EventEmitter();Object.assign(app,{requestSingleInstanceLock:()=>locked,quit:()=>quits++,setAppUserModelId(){},whenReady:()=>Promise.resolve(),getPath:()=>userData});
+    const menus=[];
     class BrowserWindow extends EventEmitter {
-      constructor(options){super();this.options=options;this.top=options.alwaysOnTop ?? false;this.webContents={setWindowOpenHandler(fn){this.open=fn;}};window=this;}
+      constructor(options){super();this.options=options;this.top=options.alwaysOnTop ?? false;this.webContents=new EventEmitter();this.webContents.setWindowOpenHandler=fn=>{this.webContents.open=fn;};window=this;}
       isDestroyed(){return false;} loadURL(url){this.url=url;}
       getNormalBounds(){return saved;}
       isAlwaysOnTop(){return this.top;}
       setAlwaysOnTop(value){this.top=value;}
     }
     const handlers=new Map();
-    const electron={app,BrowserWindow,ipcMain:{handle(name,fn){handlers.set(name,fn);}},shell:{openExternal(){}},nativeImage:{},
+    const electron={app,BrowserWindow,Menu:{buildFromTemplate(items){return {popup(options){menus.push({items:Array.from(items,item=>({...item})),window:options.window});}};}},ipcMain:{handle(name,fn){handlers.set(name,fn);}},shell:{openExternal(){}},nativeImage:{},
       screen:{getDisplayMatching(){return {workArea:{x:secondary?-1600:0,y:0,width:secondary?1600:1236,height:secondary?900:760}};}}};
     vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{
       __dirname:root,require(name){
@@ -63,6 +64,29 @@ test('original Electron startup owns one server, loads the original app, and kee
       assert.equal(window.options.webPreferences.contextIsolation,true);
       assert.equal(window.options.webPreferences.nodeIntegration,false);
       assert.equal(window.options.webPreferences.nodeIntegrationInSubFrames,undefined);
+      const flags = {canCut:true,canCopy:true,canPaste:true};
+      const rightClick = params => window.webContents.emit('context-menu', {}, {dictionarySuggestions:[], ...params});
+      const replacements=[];
+      window.webContents.replaceMisspelling=word=>replacements.push(word);
+      rightClick({isEditable:false,selectionText:'',editFlags:flags});
+      assert.equal(menus.length,0);
+      rightClick({isEditable:false,selectionText:'chat message',editFlags:flags});
+      assert.deepEqual(menus.pop(),{window,items:[{role:'copy',enabled:true}]});
+      rightClick({isEditable:true,selectionText:'draft',editFlags:flags});
+      assert.deepEqual(menus.pop(),{window,items:[
+        {role:'cut',enabled:true},{role:'copy',enabled:true},{role:'paste',enabled:true},
+      ]});
+      rightClick({isEditable:true,selectionText:'',editFlags:{canCut:false,canCopy:false,canPaste:true}});
+      assert.deepEqual(menus.pop(),{window,items:[
+        {role:'cut',enabled:false},{role:'copy',enabled:false},{role:'paste',enabled:true},
+      ]});
+      rightClick({isEditable:true,selectionText:'',editFlags:flags,dictionarySuggestions:['hello','help']});
+      const spelling=menus.pop().items;
+      assert.equal(spelling[0].label,'hello');
+      assert.equal(spelling[1].label,'help');
+      assert.equal(spelling[2].type,'separator');
+      spelling[0].click();
+      assert.deepEqual(replacements,['hello']);
       if(writeFails) fs.mkdirSync(statePath+'.tmp');
       window.emit('close');
       if(writeFails) assert.equal(warning[0],'Could not save window bounds:');
