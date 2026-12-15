@@ -58,6 +58,20 @@ app.whenReady().then(async()=> {
   for(const width of [1280,800,520]) {
     window.setContentSize(width,800);await pause(150);
     assert(await window.webContents.executeJavaScript(`(() => {
+      const input = document.querySelector('#send-input');
+      const display = document.querySelector('#composer-display');
+      input.value = 'hello emote1 friend';
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      const image = display.querySelector('img');
+      const box = input.getBoundingClientRect();
+      const emote = image.getBoundingClientRect();
+      const valid = image.alt === 'emote1' && emote.width > 0 && emote.left > box.left &&
+        emote.right < box.right && emote.top >= box.top && emote.bottom <= box.bottom;
+      input.value = '';
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      return valid && display.hidden;
+    })()`), 'Emote renders inside the composer at ' + width);
+    assert(await window.webContents.executeJavaScript(`(() => {
       const triggers = [...document.querySelectorAll('.recent-channel-select')];
       triggers[0].closest('details').open = true;
       return triggers.length === 3 && triggers.every(b => {
