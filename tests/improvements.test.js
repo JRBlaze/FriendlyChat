@@ -388,12 +388,13 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     const a=await boot(), S=auth(a);
     S.nativeEmotes.twitch.Kappa={url:'https://example.com/kappa.png'};
     const input=a.$('#send-input');
-    function backspace(start,end=start,options={}) {
+    function deleteAt(key,start,end=start,options={}) {
       a.type('#send-input','hi Kappa Kappa there');
       input.setSelectionRange(start,end);
-      const event=new a.window.KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true,...options});
+      const event=new a.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options});
       return !input.dispatchEvent(event);
     }
+    const backspace=(...args)=>deleteAt('Backspace',...args);
     assert(backspace(8));
     assertEqual(input.value,'hi  Kappa there');
     assertEqual(input.selectionStart,3);
@@ -403,6 +404,15 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     assert(!backspace(2));
     assert(!backspace(3));
     assert(!backspace(3,5));
+    assert(deleteAt('Delete',3));
+    assertEqual(input.value,'hi  Kappa there');
+    assertEqual(input.selectionStart,3);
+    assertEqual(a.$('#composer-display img').alt,'Kappa');
+    assert(deleteAt('Delete',5));
+    assert(!deleteAt('Delete',8));
+    assert(!deleteAt('Delete',0));
+    assert(!deleteAt('Delete',3,5));
+    assert(!deleteAt('Delete',3,3,{ctrlKey:true}));
     for(const key of ['isComposing','ctrlKey','metaKey','altKey']) {
       assert(!backspace(8,8,{[key]:true}));
       assertEqual(input.value,'hi Kappa Kappa there');

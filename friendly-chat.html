@@ -6391,12 +6391,13 @@ sendInputEl.addEventListener('input', renderDraftEmotes);
 sendInputEl.addEventListener('input', updateAutocomplete);
 sendInputEl.addEventListener('keydown', e => {
   if(acKeyNav(e)) return;
-  if(e.key === 'Backspace' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if((e.key === 'Backspace' || e.key === 'Delete') && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const { value, selectionStart, selectionEnd } = sendInputEl;
     if(selectionStart === selectionEnd) {
       const start = value.slice(0, selectionStart).search(/\S*$/);
       const end = selectionStart + value.slice(selectionStart).split(/\s/, 1)[0].length;
-      if(start < selectionStart && draftEmoteUrl(value.slice(start, end))) {
+      const touchesEmote = e.key === 'Backspace' ? start < selectionStart : selectionStart < end;
+      if(touchesEmote && draftEmoteUrl(value.slice(start, end))) {
         e.preventDefault();
         sendInputEl.setRangeText('', start, end, 'start');
         sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
