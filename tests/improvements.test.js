@@ -418,6 +418,39 @@ describe('app improvements: sending, history, copy and moderation',()=> {
       assertEqual(input.value,'hi Kappa Kappa there');
     }
   });
+  it('moves and extends the selection across inline emotes in one arrow press',async()=> {
+    const a=await boot(), S=auth(a);
+    S.nativeEmotes.twitch.Kappa={url:'https://example.com/kappa.png'};
+    const input=a.$('#send-input');
+    a.type('#send-input','hi Kappa there');
+    const press=(key,options={})=>!input.dispatchEvent(new a.window.KeyboardEvent('keydown',{
+      key,bubbles:true,cancelable:true,...options,
+    }));
+    const selection=()=>[input.selectionStart,input.selectionEnd];
+    input.setSelectionRange(3,3);
+    assert(press('ArrowRight'));
+    assertEqual(selection(),[8,8]);
+    assert(press('ArrowLeft'));
+    assertEqual(selection(),[3,3]);
+    assert(press('ArrowRight',{shiftKey:true}));
+    assertEqual(selection(),[3,8]);
+    assert(!press('ArrowLeft'));
+    assert(press('ArrowLeft',{shiftKey:true}));
+    assertEqual(selection(),[3,3]);
+    input.setSelectionRange(8,8);
+    assert(press('ArrowLeft',{shiftKey:true}));
+    assertEqual(selection(),[3,8]);
+    assertEqual(input.selectionDirection,'backward');
+    assert(press('ArrowRight',{shiftKey:true}));
+    assertEqual(selection(),[8,8]);
+    assert(!press('ArrowRight'));
+    input.setSelectionRange(1,1);
+    assert(!press('ArrowRight'));
+    input.setSelectionRange(3,3);
+    for(const key of ['isComposing','ctrlKey','metaKey','altKey']) {
+      assert(!press('ArrowRight',{[key]:true}));
+    }
+  });
   it('deletes the clicked message instead of a newer one on both platforms',async()=> {
     for(const platform of ['twitch','kick']) {
       const a=await boot(),S=auth(a);S.canModerate[platform]=true;

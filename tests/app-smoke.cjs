@@ -67,6 +67,11 @@ app.whenReady().then(async()=> {
       const emote = image.getBoundingClientRect();
       const valid = image.alt === 'emote1' && emote.width > 0 && emote.left > box.left &&
         emote.right < box.right && emote.top >= box.top && emote.bottom <= box.bottom;
+      input.setSelectionRange(6,6);
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+      const right = input.selectionStart === 12 && input.selectionEnd === 12;
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true,cancelable:true}));
+      if(!right || input.selectionStart !== 6 || input.selectionEnd !== 12) return false;
       input.setSelectionRange(12,12);
       input.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));
       const backspace = display.hidden && input.value === 'hello  friend' && input.selectionStart === 6;
