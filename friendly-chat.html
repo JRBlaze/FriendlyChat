@@ -742,6 +742,10 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
         <label for="set-rejoin-channels">Rejoin channels on startup<small>Open the Twitch, Kick, and YouTube chats you were watching when Friendly Chat closed.</small></label>
         <input type="checkbox" id="set-rejoin-channels">
       </div>
+      <div class="setting-row">
+        <label for="set-clear-recents">Recent channels<small>Clear history for Twitch, Kick, and YouTube. Open chats stay connected.</small></label>
+        <button class="settings-btn" id="set-clear-recents">Clear all</button>
+      </div>
     </div>
     <div class="settings-section">
       <h3>Emotes</h3>
@@ -2410,6 +2414,16 @@ ALL_PLATFORMS.forEach(platform => {
     if(S.channels[platform]) leaveCh(platform); else joinCh(platform);
   });
   document.getElementById(`hist-${platform}`)?.addEventListener('change', event => {
+    const option = event.target.selectedOptions[0];
+    if(option.hasAttribute('data-remove')) {
+      const cache = loadRecentChannelCache();
+      cache[platform] = cache[platform].filter(item =>
+        normalizeChannelFor(platform, item?.name || item) !== option.dataset.remove
+      );
+      saveRecentChannelCache(cache);
+      renderRecentChannelMenu(platform);
+      return;
+    }
     openRecentChannel(platform, event.target.value);
   });
   document.getElementById(`fc-${platform}`)?.addEventListener('click', () => toggleFilter(platform));
@@ -2543,9 +2557,26 @@ function renderRecentChannelMenu(platform) {
   select.innerHTML = `<option value="">Recent</option>` + channels.map(channel =>
     `<option value="${escapeHtml(channel)}">${escapeHtml(channel)}</option>`
   ).join('');
+  if(channels.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Remove from recent channels';
+    for(const channel of channels) {
+      const option = new Option('Remove ' + channel);
+      option.dataset.remove = channel;
+      group.append(option);
+    }
+    select.append(group);
+  }
   select.disabled = channels.length === 0;
   select.value = '';
 }
+
+document.getElementById('set-clear-recents').addEventListener('click', () => {
+  if(!window.confirm('Clear all recent channels on Twitch, Kick, and YouTube?')) return;
+  localStorage.removeItem(RECENT_CHANNELS_CACHE_KEY);
+  renderRecentChannelMenus();
+  showToast('Recent channels cleared');
+});
 
 function renderRecentChannelMenus() {
   ALL_PLATFORMS.forEach(renderRecentChannelMenu);
