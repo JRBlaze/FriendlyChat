@@ -1,6 +1,6 @@
 // Friendly Chat - Electron Main Process
 
-const { app, BrowserWindow, shell, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs   = require('fs');
 const os   = require('os');
@@ -354,6 +354,16 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
     },
     autoHideMenuBar: true,
+  });
+
+  mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
+    if(!isEditable && !selectionText) return;
+    const items = isEditable ? [
+      { role: 'cut', enabled: editFlags.canCut },
+      { role: 'copy', enabled: editFlags.canCopy },
+      { role: 'paste', enabled: editFlags.canPaste },
+    ] : [{ role: 'copy', enabled: editFlags.canCopy }];
+    Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
   let loaded = false;
