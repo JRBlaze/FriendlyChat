@@ -6387,10 +6387,35 @@ sendInputEl.addEventListener('paste', event => {
   sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+function moveAcrossInlineEmote(event) {
+  if(event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  const { value, selectionStart, selectionEnd, selectionDirection } = sendInputEl;
+  if(!event.shiftKey && selectionStart !== selectionEnd) return;
+
+  const [anchor, caret] = selectionDirection === 'backward'
+    ? [selectionEnd, selectionStart]
+    : [selectionStart, selectionEnd];
+  const start = value.slice(0, caret).search(/\S*$/);
+  const end = caret + value.slice(caret).split(/\s/, 1)[0].length;
+  const left = event.key === 'ArrowLeft';
+  const destination = left ? start : end;
+  if(destination === caret || !draftEmoteUrl(value.slice(start, end))) return;
+
+  event.preventDefault();
+  const fixedPoint = event.shiftKey ? anchor : destination;
+  sendInputEl.setSelectionRange(
+    Math.min(fixedPoint, destination), Math.max(fixedPoint, destination),
+    destination < fixedPoint ? 'backward' : 'forward',
+  );
+}
+
 sendInputEl.addEventListener('input', renderDraftEmotes);
 sendInputEl.addEventListener('input', updateAutocomplete);
 sendInputEl.addEventListener('keydown', e => {
   if(acKeyNav(e)) return;
+  if(e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    moveAcrossInlineEmote(e);
+  }
   if((e.key === 'Backspace' || e.key === 'Delete') && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const { value, selectionStart, selectionEnd } = sendInputEl;
     if(selectionStart === selectionEnd) {
