@@ -331,7 +331,8 @@ describe('app improvements: sending, history, copy and moderation',()=> {
   it('preserves selected chat emote codes and previews pasted emotes in the draft', async()=> {
     const a=await boot(), S=auth(a);
     const input=a.$('#send-input');
-    const preview=a.$('#draft-emotes');
+    const preview=a.$('#composer-display');
+    assertEqual(preview.parentNode,input.parentNode);
     a.api().addMsg('twitch','person','hello Kappa friend',{emoteMap:{6:{id:'25',end:10}}});
     a.flush();
     const feed=a.$('#feed');
@@ -363,7 +364,14 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     assertEqual(clipboardEvent(feed,'copy',clipboard),false);
     assertEqual(clipboardEvent(input,'paste',{getData:()=>copied}),false);
     a.type('#send-input',copied);
-    assertEqual(preview.querySelector('img').alt,'Kappa');
+    const inlineEmote=preview.querySelector('img');
+    assertEqual(inlineEmote.alt,'Kappa');
+    assertIncludes(inlineEmote.previousSibling.textContent,'hello');
+    assertIncludes(inlineEmote.nextSibling.textContent,'friend');
+    assert(input.classList.contains('has-inline-emotes'));
+    input.scrollLeft=37;
+    input.dispatchEvent(new a.window.Event('scroll'));
+    assertEqual(preview.scrollLeft,37);
     S.nativeEmotes.kick.Wave={url:'https://example.com/wave.png'};
     input.setSelectionRange(0,input.value.length);
     assert(clipboardEvent(input,'paste',{getData:()=> '[emote:123:Wave]'}));
@@ -371,6 +379,7 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     assertEqual(preview.querySelector('img').alt,'Wave');
     a.type('#send-input','plain text');
     assert(preview.hidden);
+    assert(!input.classList.contains('has-inline-emotes'));
   });
   it('deletes the clicked message instead of a newer one on both platforms',async()=> {
     for(const platform of ['twitch','kick']) {

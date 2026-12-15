@@ -375,9 +375,14 @@ html[data-animations="off"] .msg,html[data-animations="off"] .sys-msg{animation:
 .send-input{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;font-family:'DM Sans',sans-serif;color:var(--text);outline:none;transition:border-color 0.2s;}
 .send-input:focus{border-color:var(--border2);}
 .send-input::placeholder{color:var(--text-dim);}
-.draft-emotes{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;}
-.draft-emotes[hidden]{display:none;}
-.draft-emotes img{max-height:22px;max-width:44px;}
+.composer-field{position:relative;flex:1;min-width:0;}
+.composer-field .send-input,.composer-display{font:13px/20px 'JetBrains Mono',monospace;font-variant-ligatures:none;letter-spacing:0;text-align:left;padding:8px 12px;border:1px solid transparent;}
+.composer-field .send-input{width:100%;box-sizing:border-box;border-color:var(--border);}
+.composer-field .send-input:focus{border-color:var(--border2);}
+.composer-field .send-input.has-inline-emotes{color:transparent;caret-color:var(--text);}
+.composer-display{position:absolute;inset:0;overflow:hidden;white-space:pre;pointer-events:none;color:var(--text);}
+.composer-display[hidden]{display:none;}
+.composer-display img{display:inline-block;vertical-align:top;height:20px;object-fit:contain;}
 .send-input:disabled{opacity:0.4;cursor:not-allowed;}
 .emote-btn{width:34px;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.15s;line-height:1;}
 .emote-btn:hover{border-color:var(--border2);color:var(--text);background:var(--surface3);}
@@ -684,10 +689,12 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
           <span class="t-chip kick-t" id="tc-kick">KICK</span>
           <span class="send-hint hidden" id="send-hint">YouTube: send from the YouTube panel</span>
         </div>
-        <div class="draft-emotes" id="draft-emotes" aria-label="Emotes in message" hidden></div>
         <div class="send-row">
           <button class="emote-btn" id="emote-btn" title="Browse emotes">😊</button>
-          <input type="text" class="send-input" id="send-input" placeholder="Type a message..." disabled autocomplete="off" />
+          <div class="composer-field">
+            <input type="text" class="send-input" id="send-input" placeholder="Type a message..." disabled autocomplete="off" />
+            <div class="composer-display" id="composer-display" aria-hidden="true" hidden></div>
+          </div>
           <button class="send-btn" id="send-btn" disabled>Send</button>
         </div>
       </div>
@@ -6328,19 +6335,32 @@ function rememberCopiedEmotes(content) {
   }
 }
 
+const composerDisplay = document.getElementById('composer-display');
+function syncComposerScroll() {
+  composerDisplay.scrollLeft = sendInputEl.scrollLeft;
+}
 function renderDraftEmotes() {
-  const preview = document.getElementById('draft-emotes');
-  preview.replaceChildren();
-  for(const code of sendInputEl.value.split(/\s+/)) {
+  const contents = document.createDocumentFragment();
+  let hasEmotes = false;
+  for(const code of sendInputEl.value.split(/(\s+)/)) {
     const url = findEmoteByName(code)?.url || copiedEmotes.get(code);
-    if(!url) continue;
+    if(!url) {
+      contents.append(code);
+      continue;
+    }
     const image = document.createElement('img');
     image.src = url;
     image.alt = image.title = code;
-    preview.append(image);
+    image.style.width = code.length + 'ch';
+    contents.append(image);
+    hasEmotes = true;
   }
-  preview.hidden = !preview.childElementCount;
+  composerDisplay.replaceChildren(contents);
+  composerDisplay.hidden = !hasEmotes;
+  sendInputEl.classList.toggle('has-inline-emotes', hasEmotes);
+  syncComposerScroll();
 }
+sendInputEl.addEventListener('scroll', syncComposerScroll);
 
 document.getElementById('feed').addEventListener('copy', event => {
   const selection = window.getSelection();
