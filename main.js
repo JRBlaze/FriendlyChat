@@ -356,13 +356,19 @@ function createWindow() {
     autoHideMenuBar: true,
   });
 
-  mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
+  mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags, dictionarySuggestions }) => {
     if(!isEditable && !selectionText) return;
     const items = isEditable ? [
       { role: 'cut', enabled: editFlags.canCut },
       { role: 'copy', enabled: editFlags.canCopy },
       { role: 'paste', enabled: editFlags.canPaste },
     ] : [{ role: 'copy', enabled: editFlags.canCopy }];
+    if(isEditable && dictionarySuggestions.length) {
+      items.unshift(...dictionarySuggestions.map(word => ({
+        label: word,
+        click: () => mainWindow.webContents.replaceMisspelling(word),
+      })), { type: 'separator' });
+    }
     Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 

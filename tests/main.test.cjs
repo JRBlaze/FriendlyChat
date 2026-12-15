@@ -65,7 +65,9 @@ test('original Electron startup owns one server, loads the original app, and kee
       assert.equal(window.options.webPreferences.nodeIntegration,false);
       assert.equal(window.options.webPreferences.nodeIntegrationInSubFrames,undefined);
       const flags = {canCut:true,canCopy:true,canPaste:true};
-      const rightClick = params => window.webContents.emit('context-menu', {}, params);
+      const rightClick = params => window.webContents.emit('context-menu', {}, {dictionarySuggestions:[], ...params});
+      const replacements=[];
+      window.webContents.replaceMisspelling=word=>replacements.push(word);
       rightClick({isEditable:false,selectionText:'',editFlags:flags});
       assert.equal(menus.length,0);
       rightClick({isEditable:false,selectionText:'chat message',editFlags:flags});
@@ -78,6 +80,13 @@ test('original Electron startup owns one server, loads the original app, and kee
       assert.deepEqual(menus.pop(),{window,items:[
         {role:'cut',enabled:false},{role:'copy',enabled:false},{role:'paste',enabled:true},
       ]});
+      rightClick({isEditable:true,selectionText:'',editFlags:flags,dictionarySuggestions:['hello','help']});
+      const spelling=menus.pop().items;
+      assert.equal(spelling[0].label,'hello');
+      assert.equal(spelling[1].label,'help');
+      assert.equal(spelling[2].type,'separator');
+      spelling[0].click();
+      assert.deepEqual(replacements,['hello']);
       if(writeFails) fs.mkdirSync(statePath+'.tmp');
       window.emit('close');
       if(writeFails) assert.equal(warning[0],'Could not save window bounds:');

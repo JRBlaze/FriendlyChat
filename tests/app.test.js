@@ -1096,6 +1096,24 @@ describe('app: preferences that persist', () => {
     assertEqual(a.document.documentElement.dataset.theme, 'light');
   });
 
+  it('checks chat spelling by default and persists the composer preference', async () => {
+    const key = 'friendly_chat_settings_v1';
+    const a = await boot();
+    a.click('.skip-btn');
+    assertEqual(a.$('#send-input').spellcheck, true);
+    a.click('#settings-btn');
+    assert(a.$('#set-spellcheck').checked);
+    a.click('#set-spellcheck');
+    assertEqual(a.$('#send-input').spellcheck, false);
+    const b = await boot({storage:{[key]:a.window.localStorage.getItem(key)}});
+    assertEqual(b.$('#send-input').spellcheck, false);
+    b.click('.skip-btn');
+    b.click('#settings-btn');
+    assertEqual(b.$('#set-spellcheck').checked, false);
+    b.click('#set-spellcheck');
+    assertEqual(b.$('#send-input').spellcheck, true);
+  });
+
   it('remembers recent channels per platform', async () => {
     const a = await boot();
     a.click('.skip-btn');
