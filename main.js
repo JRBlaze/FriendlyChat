@@ -8,6 +8,7 @@ const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const yt   = require('./youtube');
 const updater = require('./updater');
+require('./automatic-update').registerAutomaticUpdates(ipcMain, app);
 
 // Only one copy of the app may own the local server port.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();

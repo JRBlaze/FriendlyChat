@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resolveYouTubeChannel: (query) => ipcRenderer.invoke('youtube-resolve-channel', query),
 
   // Updates
+  automaticUpdatesSupported: () => ipcRenderer.invoke('update-auto-supported'),
+  prepareAutomaticUpdate: version => ipcRenderer.invoke('update-auto-prepare', version),
+  installAutomaticUpdate: (version, apply) => ipcRenderer.invoke('update-auto-install', version, apply),
   getUpdateEnvironment: () => ipcRenderer.invoke('update-environment'),
   downloadUpdate: (asset) => ipcRenderer.invoke('update-download', asset),
   installUpdate: (filePath) => ipcRenderer.invoke('update-install', filePath),

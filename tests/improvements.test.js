@@ -413,6 +413,16 @@ describe('app improvements: sending, history, copy and moderation',()=> {
     assert(!deleteAt('Delete',0));
     assert(!deleteAt('Delete',3,5));
     assert(!deleteAt('Delete',3,3,{ctrlKey:true}));
+    a.window.document.execCommand = command => {
+      assertEqual(command,'delete');
+      assertEqual([input.selectionStart,input.selectionEnd],[3,8]);
+      input.setRangeText('',3,8,'start');
+      input.dispatchEvent(new a.window.Event('input',{bubbles:true}));
+      return true;
+    };
+    assert(deleteAt('Delete',3));
+    assertEqual(input.value,'hi  Kappa there');
+    delete a.window.document.execCommand;
     for(const key of ['isComposing','ctrlKey','metaKey','altKey']) {
       assert(!backspace(8,8,{[key]:true}));
       assertEqual(input.value,'hi Kappa Kappa there');
@@ -451,6 +461,31 @@ describe('app improvements: sending, history, copy and moderation',()=> {
       assert(!press('ArrowRight',{[key]:true}));
     }
   });
+  it('snaps mouse clicks to emote edges and expands drag selections',async()=> {
+    const a=await boot(), S=auth(a);
+    S.nativeEmotes.twitch.Kappa={url:'https://example.com/kappa.png'};
+    const input=a.$('#send-input');
+    a.type('#send-input','hi Kappa Kappa there');
+    const mouse=(target,type,button=0)=>target.dispatchEvent(new a.window.MouseEvent(type,{button,bubbles:true}));
+    function select(start,end=start,direction='none',button=0) {
+      mouse(input,'mousedown',button);
+      input.setSelectionRange(start,end,direction);
+      mouse(a.window,'mouseup',button);
+      return [input.selectionStart,input.selectionEnd,input.selectionDirection];
+    }
+    assertEqual(select(4),[3,3,'none']);
+    assertEqual(select(7),[8,8,'none']);
+    assertEqual(select(5,6,'forward'),[3,8,'forward']);
+    assertEqual(select(4,11,'backward'),[3,14,'backward']);
+    assertEqual(select(1),[1,1,'none']);
+    assertEqual(select(3),[3,3,'none']);
+    assertEqual(select(8),[8,8,'none']);
+    assertEqual(select(5,5,'none',2),[5,5,'none']);
+    mouse(input,'mousedown');
+    mouse(a.window,'mouseup',2);
+    mouse(a.window,'mouseup');
+    assertEqual(input.selectionStart,3);
+  });
   it('deletes the clicked message instead of a newer one on both platforms',async()=> {
     for(const platform of ['twitch','kick']) {
       const a=await boot(),S=auth(a);S.canModerate[platform]=true;
@@ -485,12 +520,29 @@ describe('app improvements: rendering and availability lifecycle',()=> {
     assert(wrapper.querySelectorAll('img')[1].classList.contains('emote-gigantified'));
     assertNotIncludes(a.api().renderMessageBody('twitch','text',{gigantifiedEmote:true}).html,'emote-gigantified');
   });
-  it('uses YouTube image badges only and omits unsafe or missing badge images',async()=> {
+  it('replaces broken Twitch, Kick and YouTube images with accessible role icons',async()=> {
+    const a=await boot(),api=a.api();
+    api.S.channels.youtube='fixture';
+    api.S.twitchBadges.global.moderator={1:{image_url_1x:'https://x.test/badge.png',title:'Moderator'}};
+    api.addMsg('twitch','T','Hello',{badgeHtml:api.renderTwitchBadges('moderator/1')});
+    api.addMsg('kick','K','Hello',{badgeHtml:a.window.eval("renderKickBadges([{type:'vip',image_url:'https://files.kick.com/vip.png'}])")});
+    api.renderYouTubeMessage({kind:'message',author:'Y',badges:[{type:'owner',iconUrl:'https://www.gstatic.com/owner.png'}],runs:[{type:'text',text:'Hello'}]});
+    a.flush();
+    const images=a.$$('img[data-badge-role]');
+    assertEqual(images.length,3);
+    a.$('.m-author').dispatchEvent(new a.window.Event('error'));
+    for(const image of images) image.dispatchEvent(new a.window.Event('error'));
+    assertEqual(a.$$('img[data-badge-role]').length,0);
+    assertEqual(a.$$('.chat-role-icon').map(icon=>icon.getAttribute('aria-label')),['Moderator','VIP','owner']);
+  });
+
+  it('shows YouTube badge images and uses accessible icons for known roles without artwork',async()=> {
     const a=await boot();a.api().S.channels.youtube='room';
-    for(const badge of [{type:'moderator',iconUrl:'https://www.gstatic.com/mod.png'},{type:'member'},{iconUrl:'https://evil.test/mod.png'},null,{}]) {
+    for(const badge of [{type:'moderator',iconUrl:'https://www.gstatic.com/mod.png'},{label:'Supporter',iconUrl:'https://www.gstatic.com/supporter.png'},{type:'member'},{iconUrl:'https://evil.test/mod.png'},null,{}]) {
       a.api().renderYouTubeMessage({kind:'message',author:'person',badges:[badge],runs:[{type:'text',text:'hello'}]});
     }
-    a.flush();assertEqual(a.$$('.yt-badge-img').length,1);
+    a.flush();assertEqual(a.$$('.yt-badge-img').length,2);
+    assertEqual(a.$$('.yt-badges .chat-role-icon').map(icon=>icon.getAttribute('aria-label')),['member']);
     assertEqual(a.$$('.yt-badge-label,.msg[data-platform="youtube"] .badge').length,0);
   });
   it('uses ResizeObserver for the quick bar and disconnects it on unload',async()=> {

@@ -114,7 +114,8 @@ describe('app: twitch channel', () => {
     const msg = a.$('#feed .msg[data-platform="twitch"]');
     assertEqual(msg.querySelector('.m-author').dataset.user, 'Mod');
     assertEqual(msg.dataset.msgId, 'm1');
-    assertIncludes(msg.querySelector('.badge').textContent, 'MOD');
+    assertEqual(msg.querySelector('.chat-role-icon').getAttribute('aria-label'), 'MOD');
+    assertEqual(msg.querySelector('.badge'), null);
     assertIncludes(msg.querySelector('.m-body').innerHTML, 'emoticons/v2/25');
   });
 
@@ -451,13 +452,15 @@ describe('app: kick channel', () => {
       data: JSON.stringify({
         id: 'k1',
         content: 'hey [emote:5:kickHi]',
-        sender: { id: 3, username: 'KickFan', identity: { badges: [{ type: 'moderator' }] } },
+        sender: { id: 3, username: 'KickFan', identity: { badges: [{ type: 'moderator' }, { type: 'subscriber', image: { url: 'https://files.kick.com/badge.png' } }, { type: 'vip', image_url: 'http://invalid.test/badge.png' }, { type: 'verified', icon: { url: 'https://files.kick.com/verified.png' }, badge: { image_url: '', image: { url: '' } }, asset: { url: '' }, urls: { small: '', medium: '', large: '' } }] } },
       }),
     }));
     a.flush();
     const msg = a.$('#feed .msg[data-platform="kick"]');
     assertEqual(msg.querySelector('.m-author').dataset.user, 'KickFan');
-    assertIncludes(msg.querySelector('.badge').textContent, 'MOD');
+    assertEqual([...msg.querySelectorAll('.kick-badge-img')].map(img=>img.getAttribute('src')), ['https://files.kick.com/badge.png','https://files.kick.com/verified.png']);
+    assertEqual([...msg.querySelectorAll('.chat-role-icon')].map(icon=>icon.getAttribute('aria-label')), ['MOD','VIP']);
+    assertEqual(msg.querySelector('.badge'), null);
     assertIncludes(msg.querySelector('.m-body').innerHTML, 'files.kick.com/emotes/5/fullsize');
   });
 
@@ -1819,6 +1822,151 @@ describe('app: update notification', () => {
     a.change('#set-auto-update', false);
     assertEqual(a.api().settings.autoUpdateCheck, false);
     assertEqual(JSON.parse(a.window.localStorage.getItem('friendly_chat_settings_v1')).autoUpdateCheck, false);
+  });
+
+  it('opts into automatic updates and shows release notes after the new version starts', async () => {
+    const key='friendly_chat_pending_auto_update';
+    const calls=[];
+    const a=await boot({
+      config:{version:'1.4.0'},
+      routes:[['/update-check',()=>UPDATE]],
+      electronAPI:electronUpdateAPI({
+        automaticUpdatesSupported:async()=>true,
+        prepareAutomaticUpdate:async()=>({ready:true}),
+        installAutomaticUpdate:async version=>{ calls.push(version); return {installing:true}; },
+      }),
+    });
+    assertEqual(a.api().settings.autoInstallUpdates,false);
+    a.click('.skip-btn');
+    a.click('#settings-btn');
+    await a.tick();
+    assert(!a.$('#set-auto-install').disabled);
+    a.change('#set-auto-install',true);
+    await a.tick(5);
+    assertEqual(calls,['1.5.0']);
+    assert(a.$('#update-banner').classList.contains('hidden'));
+    assert(a.$('#installed-update-banner').classList.contains('hidden'));
+    await a.api().checkForUpdate();
+    assertEqual(calls,['1.5.0']);
+    const pending=a.window.localStorage.getItem(key);
+    a.change('#set-auto-install',false);
+    assertEqual(JSON.parse(a.window.localStorage.getItem('friendly_chat_settings_v1')).autoInstallUpdates,false);
+    const b=await boot({config:{version:'1.5.0'},storage:{[key]:pending}});
+    assertIncludes(b.$('#installed-update-title').textContent,'1.5.0');
+    assertEqual(b.$('#installed-update-notes').textContent,UPDATE.notes);
+    assertEqual(b.window.localStorage.getItem(key),null);
+    b.click('#installed-update-dismiss');
+    assert(b.$('#installed-update-banner').classList.contains('hidden'));
+  });
+
+  it('handles unavailable installation, failed updates, and old pending notes', async () => {
+    const key='friendly_chat_pending_auto_update';
+    let supported=false;
+    let response=UPDATE;
+    const a=await boot({
+      config:{version:'1.4.0'},
+      storage:{[key]:'bad JSON',friendly_chat_settings_v1:JSON.stringify({autoInstallUpdates:true})},
+      routes:[['/update-check',()=>response]],
+      electronAPI:electronUpdateAPI({
+        automaticUpdatesSupported:async()=>supported,
+        prepareAutomaticUpdate:async()=>({ready:false,error:'Checksum mismatch'}),
+      }),
+    });
+    a.click('.skip-btn');
+    a.click('#settings-btn');
+    await a.tick();
+    assert(a.$('#set-auto-install').disabled);
+    await a.api().checkForUpdate();
+    assert(!a.$('#update-banner').classList.contains('hidden'));
+    supported=true;
+    await a.api().checkForUpdate();
+    assertEqual(a.window.localStorage.getItem(key),null);
+    a.flush();
+    assertIncludes(a.$('#feed').textContent,'Checksum mismatch');
+    response={...UPDATE,asset:null};
+    await a.api().checkForUpdate();
+    assert(!a.$('#update-banner').classList.contains('hidden'));
+    a.window.localStorage.setItem(key,JSON.stringify({version:'1.5.0'}));
+    a.api().setAppVersion('1.4.0');
+    assert(a.$('#installed-update-banner').classList.contains('hidden'));
+    a.api().setAppVersion('1.5.0');
+    assertIncludes(a.$('#installed-update-notes').textContent,'No release notes');
+  });
+
+  it('downloads while a draft is open and waits for an empty, idle composer', async () => {
+    const waiting=[];
+    const applied=[];
+    let time=5000;
+    let prepares=0;
+    const a=await boot({
+      routes:[['/update-check',()=>UPDATE]],
+      storage:{friendly_chat_settings_v1:JSON.stringify({autoInstallUpdates:true})},
+      electronAPI:electronUpdateAPI({
+        automaticUpdatesSupported:async()=>true,
+        prepareAutomaticUpdate:async()=>{ prepares++; return {ready:true}; },
+        installAutomaticUpdate:async(_version,apply)=>{
+          applied.push(apply);
+          return apply?{error:'installer failed'}:{cancelled:true};
+        },
+      }),
+      browserSetup(window) {
+        window.Date.now=()=>time;
+        const schedule=window.setTimeout;
+        window.setTimeout=(fn,ms,...args)=>ms===500 ? waiting.push(fn) : schedule(fn,ms,...args);
+      },
+    });
+    a.type('#send-input','unsent draft');
+    const check=a.api().checkForUpdate();
+    await a.tick(3);
+    assertEqual(prepares,1);
+    assertEqual(applied,[]);
+    a.type('#send-input','');
+    waiting.shift()();
+    await a.tick(2);
+    assertEqual(applied,[]);
+    time+=3000;
+    waiting.shift()();
+    await check;
+    assertEqual(applied,[true]);
+    assertEqual(a.$('#send-input').readOnly,false);
+    a.type('#send-input','another draft');
+    const cancelled=a.api().checkForUpdate();
+    await a.tick(3);
+    a.change('#set-auto-install',false);
+    waiting.shift()();
+    await cancelled;
+    assertEqual(applied,[true,false]);
+  });
+
+  it('checks for updates on schedule when automatic installation is on', async () => {
+    let startup, scheduled;
+    const a=await boot({
+      storage:{friendly_chat_settings_v1:JSON.stringify({autoUpdateCheck:false,autoInstallUpdates:true})},
+      routes:[['/update-check',()=>UPDATE]],
+      browserSetup(window) {
+        const {setTimeout,setInterval}=window;
+        window.setTimeout=(fn,ms,...args)=>{
+          if(ms===8000) { startup=fn; return 0; }
+          return setTimeout(fn,ms,...args);
+        };
+        window.setInterval=(fn,ms,...args)=>{
+          if(ms===21600000) { scheduled=fn; return 0; }
+          return setInterval(fn,ms,...args);
+        };
+      },
+    });
+    startup();
+    await a.tick(3);
+    assertEqual(a.fetch.callsTo('/update-check').length,1);
+    assert(!a.$('#update-banner').classList.contains('hidden'));
+    a.api().settings.autoInstallUpdates=false;
+    scheduled();
+    await a.tick(2);
+    assertEqual(a.fetch.callsTo('/update-check').length,1);
+    a.api().settings.autoUpdateCheck=true;
+    scheduled();
+    await a.tick(2);
+    assertEqual(a.fetch.callsTo('/update-check').length,2);
   });
 
   it('clears a skipped version from settings', async () => {

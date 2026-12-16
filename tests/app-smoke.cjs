@@ -18,6 +18,7 @@ app.whenReady().then(async()=> {
   server=require(path.join(root,'server.js')).start({port:18591,twitch:{client_id:'fixture'}});
   if(!server.listening) await new Promise(resolve=>server.once('listening',resolve));
   window=new BrowserWindow({show:false,width:1280,height:800,webPreferences:{backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,preload:path.join(root,'preload.js')}});
+  require(path.join(root,'automatic-update')).registerAutomaticUpdates(ipcMain,app);
   ipcMain.handle('window-always-on-top', (_event, enabled)=>{
     if(typeof enabled==='boolean') window.setAlwaysOnTop(enabled);
     return window.isAlwaysOnTop();
@@ -45,7 +46,17 @@ app.whenReady().then(async()=> {
     api.emotePreferences.toggle({platform:'twitch',name:'emote4'});
     api.emotePreferences.remember('twitch',Object.keys(state.nativeEmotes.twitch).join(' '),api.allEmoteEntries());
     api.renderQuickEmotes();refreshTargets();
-    api.addMsg('twitch','Viewer','hello emote1',{messageId:'fixture1',color:'#a970ff'});
+    const badgeArtwork=state.nativeEmotes.twitch.emote1.url;
+    state.twitchBadges.global.moderator={1:{image_url_1x:badgeArtwork,title:'Moderator'}};
+    api.addMsg('twitch','Viewer','hello emote1',{
+      messageId:'fixture1',color:'#a970ff',badgeHtml:renderTwitchBadges('moderator/1'),
+    });
+    api.addMsg('kick','KickModerator','Badge fixture',{
+      badgeHtml:renderKickBadges([{type:'moderator'}]),
+    });
+    state.channels.youtube='fixture';
+    api.renderYouTubeMessage({kind:'message',author:'Channel Owner',badges:[{type:'owner'}],runs:[{type:'text',text:'Badge fixture'}]});
+    state.channels.youtube=null;
     api.addMsg('kick','KickViewer','The original merged feed is still here',{messageId:'fixture2',color:'#20bb64'});
     for(const text of ['Connected to Twitch: stream','Loaded 201 cached Kick emotes','Loaded 45 third-party emotes (7TV/BTTV/FFZ)']) {
       if(api.addSys(text) !== null) throw Error('Diagnostic entered the feed');
@@ -55,6 +66,60 @@ app.whenReady().then(async()=> {
     api.addSys('Twitch: Your message was not sent. Please wait a moment before trying again.');
     api.flushFeed();
   `);
+  assert(await window.webContents.executeJavaScript(`(() => {
+    const images = document.querySelectorAll('.twitch-badge-img');
+    const icons = [...document.querySelectorAll('.kick-badges .chat-role-icon,.yt-badges .chat-role-icon')];
+    return images.length === 1 && images[0].getBoundingClientRect().width > 0 &&
+      icons.length === 2 && icons.every(icon => icon.getBoundingClientRect().width === 16 &&
+        getComputedStyle(icon,'::before').clipPath !== 'none' && icon.textContent === '') &&
+      !document.querySelector('.m-author .badge');
+  })()`), 'Twitch artwork and Kick and YouTube role icons render beside authors');
+  const composer = await window.webContents.executeJavaScript(`(() => {
+    const input = document.querySelector('#send-input');
+    input.value = 'hello emote1 friend';
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    const image = document.querySelector('#composer-display img').getBoundingClientRect();
+    return {left:image.left+image.width/4,right:image.right-image.width/4,y:image.top+image.height/2};
+  })()`);
+  const debuggerClient = window.webContents.debugger;
+  debuggerClient.attach();
+  try {
+    const mouse = (type,x,buttons,modifiers=0) => debuggerClient.sendCommand('Input.dispatchMouseEvent',{
+      type,x,y:composer.y,button:'left',buttons,modifiers,clickCount:type==='mouseMoved'?0:1,
+    });
+    const selection=()=>window.webContents.executeJavaScript(`(() => {
+      const input=document.querySelector('#send-input');
+      return [input.selectionStart,input.selectionEnd];
+    })()`);
+    await mouse('mousePressed',composer.left,1);
+    await mouse('mouseReleased',composer.left,0);
+    assert.deepEqual(await selection(),[6,6]);
+    await mouse('mousePressed',composer.right,1);
+    await mouse('mouseReleased',composer.right,0);
+    assert.deepEqual(await selection(),[12,12]);
+    await mouse('mousePressed',composer.left,1,8);
+    await mouse('mouseReleased',composer.left,0,8);
+    assert.deepEqual(await selection(),[6,12]);
+    const editState=()=>window.webContents.executeJavaScript(`(() => {
+      const input=document.querySelector('#send-input');
+      return [input.value,document.querySelector('#composer-display').hidden];
+    })()`);
+    const key=(type,key,code,modifiers=0)=>debuggerClient.sendCommand('Input.dispatchKeyEvent',{
+      type,key,code,modifiers,windowsVirtualKeyCode:{Backspace:8,Delete:46,z:90}[key],
+    });
+    for(const [name,offset] of [['Backspace',12],['Delete',6]]) {
+      await window.webContents.executeJavaScript('document.querySelector("#send-input").setSelectionRange('+offset+','+offset+')');
+      await key('rawKeyDown',name,name);
+      await key('keyUp',name,name);
+      assert.deepEqual(await editState(),['hello  friend',true]);
+      const undoModifier=process.platform==='darwin'?4:2;
+      await key('rawKeyDown','z','KeyZ',undoModifier);
+      await key('keyUp','z','KeyZ',undoModifier);
+      assert.deepEqual(await editState(),['hello emote1 friend',false]);
+    }
+  } finally {
+    debuggerClient.detach();
+  }
   for(const width of [1280,800,520]) {
     window.setContentSize(width,800);await pause(150);
     assert(await window.webContents.executeJavaScript(`(() => {
