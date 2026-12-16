@@ -1,6 +1,6 @@
 {
   "name": "friendly-chat",
-  "version": "1.11.7",
+  "version": "1.11.8",
   "description": "Multi-platform stream chat merger for Twitch, Kick and YouTube",
   "author": {
     "name": "JRBlaze"
@@ -35,6 +35,7 @@
       "server.js",
       "youtube.js",
       "updater.js",
+      "automatic-update.js",
       "friendly-chat.html",
       "app-features.js",
       "config.json",

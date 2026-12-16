@@ -718,11 +718,11 @@ describe('render: twitch emote map hardening', () => {
 });
 
 describe('render: badges say what the role is', () => {
-  it('labels a known role when the badge images have not arrived', async () => {
+  it('shows accessible role icons when badge images have not arrived', async () => {
     const a = await boot();
     const html = a.api().renderTwitchBadges('moderator/1,subscriber/12');
-    assertIncludes(html, '>MOD<');
-    assertIncludes(html, '>SUB<');
+    assertIncludes(html, 'aria-label="MOD"');
+    assertIncludes(html, 'aria-label="SUB"');
   });
 
   it('drops decoration rather than dumping a raw set id beside the name', async () => {
@@ -736,7 +736,9 @@ describe('render: badges say what the role is', () => {
     api.S.twitchBadges.global = {
       subscriber: { 12: { image_url_1x: 'https://x/sub.png', title: '12-Month Subscriber' } },
     };
-    assertIncludes(api.renderTwitchBadges('subscriber/12'), 'title="12-Month Subscriber"');
+    const html = api.renderTwitchBadges('subscriber/12');
+    assertIncludes(html, 'title="12-Month Subscriber"');
+    assertIncludes(html, 'class="twitch-badge-img"');
   });
 });
 

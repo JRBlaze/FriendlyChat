@@ -288,25 +288,18 @@ html[data-animations="off"] .msg,html[data-animations="off"] .sys-msg{animation:
 .youtube-emote{height:24px;width:auto;vertical-align:middle;margin:0 1px;}
 .thirdparty-emote{height:28px;width:auto;vertical-align:middle;margin:0 1px;}
 .chat-emote{max-height:28px;}
-.badge{display:inline-flex;align-items:center;font-size:9px;font-family:'JetBrains Mono',monospace;padding:1px 5px;border-radius:3px;margin-right:4px;vertical-align:middle;font-weight:600;letter-spacing:0.04em;}
-.badge.sub{background:rgba(145,70,255,0.25);color:var(--twitch);}
-.badge.mod{background:rgba(83,252,24,0.2);color:var(--kick);}
-.badge.vip{background:rgba(255,200,0,0.2);color:#ffcc00;}
 .twitch-badges{display:inline-flex;align-items:center;gap:3px;margin-right:4px;vertical-align:middle;}
 .twitch-badge-img{width:18px;height:18px;vertical-align:middle;border-radius:2px;image-rendering:auto;}
-.twitch-badge-fallback{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:3px;font-size:9px;font-family:'JetBrains Mono',monospace;letter-spacing:0.04em;font-weight:600;text-transform:uppercase;line-height:1;background:rgba(145,70,255,0.2);color:#c6a5ff;}
+.chat-role-icon{display:inline-block;position:relative;width:16px;height:16px;vertical-align:middle;border-radius:3px;background:var(--surface3);color:var(--text);}
+.chat-role-icon::before{content:'';position:absolute;inset:3px;background:currentColor;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);}
+.chat-role-icon:is([data-role="broadcaster"],[data-role="owner"])::before{clip-path:polygon(0 20%,25% 48%,50% 0,75% 48%,100% 20%,85% 90%,15% 90%);}
+.chat-role-icon[data-role="moderator"]::before{clip-path:polygon(50% 0,100% 20%,90% 68%,50% 100%,10% 68%,0 20%);}
+.chat-role-icon[data-role="verified"]::before{clip-path:polygon(0 50%,20% 32%,40% 55%,83% 9%,100% 27%,40% 90%);}
+.chat-role-icon:is([data-role="subscriber"],[data-role="member"])::before{clip-path:polygon(50% 0,65% 34%,100% 38%,75% 63%,81% 100%,50% 82%,19% 100%,25% 63%,0 38%,35% 34%);}
 .kick-badges{display:inline-flex;align-items:center;gap:3px;margin-right:4px;vertical-align:middle;flex-wrap:wrap;}
-.kick-badge-label{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:3px;font-size:9px;font-family:'JetBrains Mono',monospace;letter-spacing:0.04em;font-weight:600;text-transform:uppercase;line-height:1;}
 .kick-badge-img{width:16px;height:16px;border-radius:3px;vertical-align:middle;object-fit:cover;}
-.kick-badge-moderator{background:rgba(83,252,24,0.2);color:var(--kick);}
-.kick-badge-subscriber{background:rgba(145,70,255,0.25);color:#c6a5ff;}
-.kick-badge-vip{background:rgba(255,200,0,0.2);color:#ffcc00;}
-.kick-badge-event{background:rgba(124,107,255,0.24);color:#c4b8ff;}
-.kick-badge-gifter,.kick-badge-gifted{background:rgba(255,90,138,0.2);color:#ff9fbc;}
-.kick-badge-default{background:var(--surface3);color:var(--text-muted);}
 .yt-badges{display:inline-flex;align-items:center;gap:3px;margin-right:4px;vertical-align:middle;}
 .yt-badge-img{width:16px;height:16px;border-radius:3px;vertical-align:middle;object-fit:cover;}
-.yt-badge-label{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:3px;font-size:9px;font-family:'JetBrains Mono',monospace;letter-spacing:0.04em;font-weight:600;text-transform:uppercase;line-height:1;}
 .yt-badge-owner{background:rgba(255,78,69,0.22);color:#ff8f88;}
 .yt-badge-moderator{background:rgba(90,150,255,0.22);color:#8fb6ff;}
 .yt-badge-member{background:rgba(83,252,24,0.16);color:#8ef06a;}
@@ -655,6 +648,13 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
         </div>
         <div class="update-notes" id="update-notes"></div>
       </div>
+      <div class="update-banner hidden" id="installed-update-banner" role="region" aria-label="Update installed">
+        <div class="update-row">
+          <strong class="update-title" id="installed-update-title"></strong>
+          <button class="update-link" id="installed-update-dismiss">Dismiss</button>
+        </div>
+        <div class="update-notes open" id="installed-update-notes"></div>
+      </div>
       <div class="auth-banner hidden" id="auth-banner">
         <div class="auth-banner-dot"></div>
         <span>Read-only mode. <button class="banner-link" onclick="openOAuth()">Connect accounts</button> to send messages.</span>
@@ -800,9 +800,15 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
       <h3>Updates</h3>
       <div class="setting-row">
         <label for="set-auto-update">Check GitHub for new releases
-          <small>Checks on launch and every few hours. Nothing installs without you asking.</small>
+          <small>Checks on launch and every few hours.</small>
         </label>
         <input type="checkbox" id="set-auto-update">
+      </div>
+      <div class="setting-row">
+        <label for="set-auto-install">Automatically install updates
+          <small id="set-auto-install-help">Downloads in the background and restarts after the message box is empty and idle.</small>
+        </label>
+        <input type="checkbox" id="set-auto-install" disabled>
       </div>
       <div class="setting-row">
         <button class="settings-btn" id="set-check-update">Check for updates now</button>
@@ -870,6 +876,7 @@ function setAppVersion(version) {
   APP_VERSION = String(version || '').trim();
   const el = document.getElementById('app-version');
   if(el) el.textContent = APP_VERSION ? `v${APP_VERSION}` : '';
+  showInstalledUpdate(APP_VERSION);
   const settingsVersion = document.getElementById('settings-version');
   if(settingsVersion) {
     settingsVersion.textContent = APP_VERSION ? `Friendly Chat v${APP_VERSION}` : 'Friendly Chat';
@@ -1010,6 +1017,7 @@ function loadSettings() {
     animations:     stored.animations !== undefined ? !!stored.animations : DEFAULT_SETTINGS.animations,
     rejoinChannels: stored.rejoinChannels === true,
     spellcheck: stored.spellcheck !== false,
+    autoInstallUpdates: stored.autoInstallUpdates === true,
     autoUpdateCheck: stored.autoUpdateCheck !== undefined ? !!stored.autoUpdateCheck : DEFAULT_SETTINGS.autoUpdateCheck,
     skippedVersion: typeof stored.skippedVersion === 'string' ? stored.skippedVersion : '',
   };
@@ -1131,6 +1139,56 @@ function alertMention(platform, author, text) {
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_FIRST_CHECK_DELAY_MS = 8000;
+const PENDING_AUTOMATIC_UPDATE = 'friendly_chat_pending_auto_update';
+
+function showInstalledUpdate(version) {
+  try {
+    const pending = JSON.parse(localStorage.getItem(PENDING_AUTOMATIC_UPDATE));
+    if(!pending || pending.version !== version) return;
+    document.getElementById('installed-update-title').textContent = 'Updated to Friendly Chat ' + version;
+    document.getElementById('installed-update-notes').textContent = pending.notes || 'No release notes were provided.';
+    document.getElementById('installed-update-banner').classList.remove('hidden');
+    localStorage.removeItem(PENDING_AUTOMATIC_UPDATE);
+  } catch(error) {
+    dbg('update', 'Could not show installed update', error.message);
+  }
+}
+
+const UPDATE_TYPING_IDLE_MS = 3000;
+let lastComposerActivity = 0;
+
+async function installUpdateAutomatically(info) {
+  if(U.downloading) return;
+  U.downloading = true;
+  hideUpdateBanner();
+  const composer = document.getElementById('send-input');
+  try {
+    const prepared = await window.electronAPI.prepareAutomaticUpdate(info.latestVersion);
+    if(!prepared.ready) throw new Error(prepared.error);
+    while(settings.autoInstallUpdates &&
+      (composer.value || Date.now() - lastComposerActivity < UPDATE_TYPING_IDLE_MS)) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    const apply = settings.autoInstallUpdates;
+    if(apply) {
+      localStorage.setItem(PENDING_AUTOMATIC_UPDATE, JSON.stringify({
+        version: info.latestVersion, notes: info.notes,
+      }));
+      composer.readOnly = true;
+    }
+    const result = await window.electronAPI.installAutomaticUpdate(info.latestVersion, apply);
+    if(result.cancelled) {
+      U.downloading = false;
+      return;
+    }
+    if(!result.installing) throw new Error(result.error);
+  } catch(error) {
+    U.downloading = false;
+    composer.readOnly = false;
+    localStorage.removeItem(PENDING_AUTOMATIC_UPDATE);
+    addSys('Automatic update failed: ' + error.message);
+  }
+}
 const RELEASES_PAGE_URL = 'https://github.com/JRBlaze/FriendlyChat/releases';
 
 const U = {
@@ -1174,8 +1232,13 @@ async function checkForUpdate({ manual = false } = {}) {
     U.info = data;
     try { localStorage.setItem('update_last_checked', String(Date.now())); } catch(_) {}
 
-    if(data.available && data.latestVersion !== settings.skippedVersion) showUpdateBanner(data);
-    else if(data.available && manual) showUpdateBanner(data); // an explicit check overrides a skip
+    if(data.available && (manual || data.latestVersion !== settings.skippedVersion)) {
+      if(settings.autoInstallUpdates && data.asset && await window.electronAPI?.automaticUpdatesSupported?.()) {
+        await installUpdateAutomatically(data);
+      } else {
+        showUpdateBanner(data);
+      }
+    }
     return data;
   } catch(e) {
     dbg('update', 'Check failed', e.message);
@@ -1301,12 +1364,12 @@ function skipThisUpdate() {
 }
 
 function scheduleUpdateChecks() {
-  if(!settings.autoUpdateCheck) return;
+  const checkIfEnabled = () => {
+    if(settings.autoUpdateCheck || settings.autoInstallUpdates) checkForUpdate();
+  };
   setTimeout(() => {
-    checkForUpdate();
-    setInterval(() => {
-      if(settings.autoUpdateCheck) checkForUpdate();
-    }, UPDATE_CHECK_INTERVAL_MS);
+    checkIfEnabled();
+    setInterval(checkIfEnabled, UPDATE_CHECK_INTERVAL_MS);
   }, UPDATE_FIRST_CHECK_DELAY_MS);
 }
 
@@ -2290,20 +2353,15 @@ function startYouTubePolling(videoId) {
   tick();
 }
 
-function youTubeBadgeClass(badges = []) {
-  if(!Array.isArray(badges)) return null;
-  if(badges.some(b => b?.type === 'owner')) return 'mod';
-  if(badges.some(b => b?.type === 'moderator')) return 'mod';
-  if(badges.some(b => b?.type === 'member')) return 'sub';
-  return null;
-}
+const YOUTUBE_ROLE_BADGES = new Set(['owner', 'moderator', 'verified', 'member']);
 
 function renderYouTubeBadges(badges = []) {
   if(!Array.isArray(badges) || !badges.length) return '';
   const html = badges.map(badge => {
     const label = badge?.label || badge?.type || 'YouTube badge';
     const iconUrl = ChatFeatures.youtubeBadgeUrl(badge?.iconUrl);
-    return iconUrl ? `<img class="yt-badge-img" src="${escapeHtml(iconUrl)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)}" loading="lazy">` : '';
+    if(iconUrl) return `<img class="yt-badge-img" data-badge-role="${escapeHtml(badge?.type || '')}" src="${escapeHtml(iconUrl)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)}" loading="lazy">`;
+    return YOUTUBE_ROLE_BADGES.has(badge?.type) ? renderRoleBadge(badge.type, label) : '';
   }).join('');
   return `<span class="yt-badges">${html}</span>`;
 }
@@ -2320,7 +2378,7 @@ function renderYouTubeMessage(msg) {
 
   const timestamp = msg.timestampUsec ? Math.floor(Number(msg.timestampUsec) / 1000) : null;
   addMsg('youtube', msg.author || 'unknown', plainText, {
-    badgeClass:  youTubeBadgeClass(msg.badges),
+
     badgeHtml:   renderYouTubeBadges(msg.badges),
     messageId:   msg.id || null,
     userId:      msg.authorChannelId || null,
@@ -3472,10 +3530,6 @@ function connectTwitch(channel, reconnectAttempt = 0) {
 
       let displayName = tags['display-name'] || '';
       const badges = tags['badges'] || '';
-      let badgeClass = null;
-      if(badges.includes('broadcaster') || badges.includes('moderator')) badgeClass = 'mod';
-      else if(badges.includes('subscriber')) badgeClass = 'sub';
-      else if(badges.includes('vip')) badgeClass = 'vip';
 
       // Fallback to nick if display-name tag was empty
       if(!displayName) displayName = ircNick(prefix) || 'unknown';
@@ -3499,7 +3553,7 @@ function connectTwitch(channel, reconnectAttempt = 0) {
       }
 
       addMsg('twitch', displayName, text, {
-        badgeClass,
+
         action,
         emoteMap,
         badgeHtml: renderTwitchBadges(badges),
@@ -3699,7 +3753,7 @@ function connectKick(channel, reconnectAttempt = 0) {
         const text = payload.content || '';
         const kickBadges = payload.sender?.identity?.badges || [];
         const kickBadgeHtml = renderKickBadges(kickBadges);
-        const badgeClass = kickBadgeClass(kickBadges);
+
 
         // Collect native Kick emotes from message payloads as they arrive.
         // Two sources: the emotes array in the payload, and inline [emote:id:name] tokens.
@@ -3734,7 +3788,7 @@ function connectKick(channel, reconnectAttempt = 0) {
         // Kick sends emotes as inline [emote:id:name] tokens inside the content string
         if(S.channels.kick === channel) {
           addMsg('kick', sender, text, {
-            badgeClass,
+
             badgeHtml: kickBadgeHtml,
             messageId: payload.id || payload.message_id || null,
             userId:    payload.sender?.id || payload.sender?.user_id || null,
@@ -3788,12 +3842,8 @@ async function fetchTwitchHistory(channel) {
       const { action, text } = parseIrcAction(params[1] || '');
       if(!text) return;
       const badges = tags['badges'] || '';
-      let badge = null;
-      if(badges.includes('broadcaster') || badges.includes('moderator') || tags['mod'] === '1') badge = 'mod';
-      else if(badges.includes('subscriber') || tags['subscriber'] === '1') badge = 'sub';
-      else if(badges.includes('vip')) badge = 'vip';
       addMsg('twitch', author, text, {
-        badgeClass: badge,
+
         action,
         color:      tags['color'] || '',
         reply:      twitchReplyContext(tags),
@@ -3832,7 +3882,7 @@ async function fetchKickHistory(chatroomId) {
       const kickBadges = msg.sender?.identity?.badges || msg.metadata?.sender?.identity?.badges || [];
       if(!text) return;
       addMsg('kick', sender, text, {
-        badgeClass: kickBadgeClass(kickBadges),
+
         badgeHtml:  renderKickBadges(kickBadges),
         messageId:  msg.id || msg.message_id || null,
         userId:     msg.sender?.id || msg.sender?.user_id || msg.metadata?.sender?.id || null,
@@ -4315,6 +4365,23 @@ const ROLE_LABELS = {
   sub_gifter: 'GIFTER', 'sub-gifter': 'GIFTER', sidekick: 'SIDEKICK',
 };
 
+function renderRoleBadge(type, label) {
+  const span = document.createElement('span');
+  span.className = 'chat-role-icon';
+  span.dataset.role = type;
+  span.title = label;
+  span.setAttribute('role', 'img');
+  span.setAttribute('aria-label', label);
+  return span.outerHTML;
+}
+
+document.getElementById('feed').addEventListener('error', event => {
+  const image = event.target;
+  if(!image.matches('img[data-badge-role]')) return;
+  image.insertAdjacentHTML('beforebegin', renderRoleBadge(image.dataset.badgeRole, image.title));
+  image.remove();
+}, true);
+
 function renderTwitchBadges(badgesTag = '') {
   if(!badgesTag) return '';
   const rendered = [];
@@ -4331,14 +4398,14 @@ function renderTwitchBadges(badgesTag = '') {
       // "3-Month Subscriber"). It says more than "subscriber 3" ever did.
       const title = badge.title || ROLE_LABELS[setId] || setId;
       rendered.push(
-        `<img class="twitch-badge-img" src="${escapeHtml(img)}" alt="${escapeHtml(setId)}" title="${escapeHtml(title)}">`
+        `<img class="twitch-badge-img" data-badge-role="${escapeHtml(setId)}" src="${escapeHtml(img)}" alt="${escapeHtml(setId)}" title="${escapeHtml(title)}">`
       );
       return;
     }
     // Badge images have not arrived yet (or this set is unknown): fall back to
     // a label, but only for the roles that actually say something.
     const label = ROLE_LABELS[setId];
-    if(label) rendered.push(`<span class="twitch-badge-fallback">${label}</span>`);
+    if(label) rendered.push(renderRoleBadge(setId, label));
   });
   return rendered.length ? `<span class="twitch-badges">${rendered.join('')}</span>` : '';
 }
@@ -5064,16 +5131,6 @@ function normalizeKickEmoteMeta(emotes = []) {
   }).filter(Boolean);
 }
 
-// Highest-priority Kick badge, used for the small inline SUB/MOD/VIP chip.
-function kickBadgeClass(badges = []) {
-  if(!Array.isArray(badges) || !badges.length) return null;
-  const types = badges.map(b => String(b?.type || '').toLowerCase());
-  if(types.includes('broadcaster') || types.includes('moderator')) return 'mod';
-  if(types.includes('vip')) return 'vip';
-  if(types.includes('subscriber') || types.includes('founder')) return 'sub';
-  return null;
-}
-
 function getKickBadgeLabel(type = '') {
   const normalized = String(type || '').toLowerCase().trim();
   const labels = {
@@ -5091,19 +5148,12 @@ function getKickBadgeLabel(type = '') {
 }
 
 function getKickBadgeImageUrl(badge) {
-  if(!badge || typeof badge !== 'object') return '';
-  const direct = badge.image_url || badge.image || badge.icon || badge.badge_image || badge.badge_url || '';
-  if(direct) return direct;
-  const nested = badge.image?.url
-    || badge.icon?.url
-    || badge.badge?.image_url
-    || badge.badge?.image?.url
-    || badge.asset?.url
-    || badge.urls?.small
-    || badge.urls?.medium
-    || badge.urls?.large
-    || '';
-  return nested || '';
+  return [
+    badge.image_url, badge.image, badge.icon, badge.badge_image, badge.badge_url,
+    badge.image?.url, badge.icon?.url, badge.badge?.image_url,
+    badge.badge?.image?.url, badge.asset?.url,
+    badge.urls?.small, badge.urls?.medium, badge.urls?.large,
+  ].find(url => typeof url === 'string' && /^https:\/\/[^/\s]+/i.test(url)) || '';
 }
 
 function renderKickBadges(badges = []) {
@@ -5115,11 +5165,10 @@ function renderKickBadges(badges = []) {
     const imageUrl = getKickBadgeImageUrl(badge);
 
     if(imageUrl) {
-      return `<img class="kick-badge-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)}">`;
+      return `<img class="kick-badge-img" data-badge-role="${escapeHtml(type)}" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)}">`;
     }
 
-    const classType = type ? `kick-badge-${escapeHtml(type)}` : 'kick-badge-default';
-    return `<span class="kick-badge-label ${classType}">${escapeHtml(label)}</span>`;
+    return renderRoleBadge(type, label);
   }).filter(Boolean);
 
   return rendered.length ? `<span class="kick-badges">${rendered.join('')}</span>` : '';
@@ -5210,9 +5259,6 @@ function addMsg(platform, author, text, opts = {}) {
   if(opts.firstMessage) classes.push('first-msg');
   if(opts.reply?.name) classes.push('has-reply');
 
-  const badge = platform !== 'youtube' && opts.badgeClass
-    ? `<span class="badge ${opts.badgeClass}">${opts.badgeClass.toUpperCase()}</span>`
-    : '';
   const amount = opts.superChat
     ? `<span class="superchat-amount">${escapeHtml(opts.superChat)}</span>`
     : '';
@@ -5247,7 +5293,7 @@ function addMsg(platform, author, text, opts = {}) {
     + `<span class="m-time">${ftime(opts.timestamp || null)}</span>`
     + firstTag
     + `<span class="m-author ${platform}"${colorAttr} data-user="${escapeHtml(author)}" data-platform="${platform}"${userIdAttr}${replyAttr}>`
-    + `${opts.badgeHtml || ''}${badge}${escapeHtml(author)}</span>`
+    + `${opts.badgeHtml || ''}${escapeHtml(author)}</span>`
     + (opts.action ? '' : `<span class="m-colon">:</span>`)
     + `<span class="m-body"${opts.action ? colorAttr : ''}>${amount}${bodyHtml}</span>`;
 
@@ -6409,6 +6455,38 @@ function moveAcrossInlineEmote(event) {
   );
 }
 
+function inlineEmoteAtOffset(value, offset) {
+  const start = value.slice(0, offset).search(/\S*$/);
+  const end = offset + value.slice(offset).split(/\s/, 1)[0].length;
+  if(start < offset && offset < end && draftEmoteUrl(value.slice(start, end))) {
+    return { start, end };
+  }
+  return { start: offset, end: offset };
+}
+
+let selectingComposerWithMouse = false;
+sendInputEl.addEventListener('mousedown', event => {
+  selectingComposerWithMouse = event.button === 0;
+});
+window.addEventListener('mouseup', event => {
+  if(!selectingComposerWithMouse || event.button !== 0) return;
+  selectingComposerWithMouse = false;
+  const { value, selectionStart, selectionEnd, selectionDirection } = sendInputEl;
+  const first = inlineEmoteAtOffset(value, selectionStart);
+  if(selectionStart === selectionEnd) {
+    const edge = selectionStart - first.start < first.end - selectionStart ? first.start : first.end;
+    sendInputEl.setSelectionRange(edge, edge);
+    return;
+  }
+  const last = inlineEmoteAtOffset(value, selectionEnd);
+  sendInputEl.setSelectionRange(first.start, last.end, selectionDirection);
+});
+
+function recordComposerActivity() {
+  lastComposerActivity = Date.now();
+}
+sendInputEl.addEventListener('input', recordComposerActivity);
+sendInputEl.addEventListener('keydown', recordComposerActivity);
 sendInputEl.addEventListener('input', renderDraftEmotes);
 sendInputEl.addEventListener('input', updateAutocomplete);
 sendInputEl.addEventListener('keydown', e => {
@@ -6424,8 +6502,12 @@ sendInputEl.addEventListener('keydown', e => {
       const touchesEmote = e.key === 'Backspace' ? start < selectionStart : selectionStart < end;
       if(touchesEmote && draftEmoteUrl(value.slice(start, end))) {
         e.preventDefault();
-        sendInputEl.setRangeText('', start, end, 'start');
-        sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        sendInputEl.setSelectionRange(start, end);
+        // Use Chromium's editing command so the deletion can be undone as one edit.
+        if(!document.execCommand?.('delete')) {
+          sendInputEl.setRangeText('', start, end, 'start');
+          sendInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         return;
       }
     }
@@ -6499,6 +6581,7 @@ function syncSettingsForm() {
   document.getElementById('set-spellcheck').checked = settings.spellcheck;
   document.getElementById('set-rejoin-channels').checked = settings.rejoinChannels;
   document.getElementById('set-animations').checked     = settings.animations;
+  document.getElementById('set-auto-install').checked = settings.autoInstallUpdates;
   document.getElementById('set-auto-update').checked    = settings.autoUpdateCheck;
   describeUpdateState();
   describeNotificationState();
@@ -6521,6 +6604,11 @@ function describeUpdateState() {
 
 function openSettings() {
   syncSettingsForm();
+  window.electronAPI?.automaticUpdatesSupported?.().then(supported => {
+    document.getElementById('set-auto-install').disabled = !supported;
+    if(!supported) document.getElementById('set-auto-install-help').textContent =
+      'Available for per-user Windows installations and writable Linux AppImages.';
+  });
   document.getElementById('settings-overlay').classList.remove('hidden');
 }
 
@@ -6614,6 +6702,14 @@ document.getElementById('set-animations').addEventListener('change', e => {
   applySettings();
 });
 
+document.getElementById('installed-update-dismiss').addEventListener('click', () => {
+  document.getElementById('installed-update-banner').classList.add('hidden');
+});
+document.getElementById('set-auto-install').addEventListener('change', e => {
+  settings.autoInstallUpdates = e.target.checked;
+  saveSettings();
+  if(settings.autoInstallUpdates) checkForUpdate();
+});
 document.getElementById('set-auto-update').addEventListener('change', e => {
   settings.autoUpdateCheck = e.target.checked;
   saveSettings();

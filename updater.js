@@ -5,11 +5,9 @@
 // version and platform, is there a newer release and which file should be
 // downloaded?
 //
-// electron-updater is deliberately not used. The macOS builds are unsigned
-// (CSC_IDENTITY_AUTO_DISCOVERY is off in the workflow), and unsigned macOS apps
-// cannot silently self-update — so the app downloads the installer and hands it
-// to the OS instead, which behaves the same way on all three platforms and adds
-// no runtime dependency.
+// The manual update flow hands installers to the operating system. The
+// automatic installer uses the same release selection and verifies the digest
+// before installing on supported Windows and Linux configurations.
 
 const GITHUB_OWNER = 'JRBlaze';
 const GITHUB_REPO  = 'FriendlyChat';
@@ -121,6 +119,7 @@ function normalizeAsset(asset) {
     name: asset.name || 'installer',
     url,
     size: Number(asset.size) || 0,
+    digest: asset.digest || '',
   };
 }
 

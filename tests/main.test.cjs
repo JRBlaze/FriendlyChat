@@ -114,3 +114,104 @@ test('preload forwards window settings through the dedicated IPC channel', () =>
   assert.equal(api.alwaysOnTop(false),true);
   assert.deepEqual(calls,[['window-always-on-top',undefined],['window-always-on-top',false]]);
 });
+
+test('automatic updates verify the release and install on supported Windows and Linux configurations',async()=>{
+  const {registerAutomaticUpdates}=require('../automatic-update');
+  const {createHash}=require('node:crypto');
+  const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'fc-auto-test-'));
+  const payload=Buffer.from('new installer bytes');
+  const digest='sha256:'+createHash('sha256').update(payload).digest('hex');
+  const appImage=path.join(folder,'Friendly Chat.AppImage');
+  const github='https://github.com/JRBlaze/FriendlyChat/releases/download/v2.0.0/';
+  try {
+    fs.writeFileSync(appImage,'old installer');
+    for(const [isPackaged,runtime] of [
+      [false,{platform:'linux',env:{APPIMAGE:appImage}}],
+      [true,{platform:'linux',env:{}}],
+      [true,{platform:'linux',env:{APPIMAGE:path.join(folder,'missing.AppImage')}}],
+      [true,{platform:'linux',env:{APPIMAGE:folder}}],
+      [true,{platform:'win32',env:{LOCALAPPDATA:path.join(folder,'different')}}],
+    ]) {
+      const handlers=new Map();
+      registerAutomaticUpdates({handle:(key,fn)=>handlers.set(key,fn)},{
+        isPackaged,getPath:()=>path.join(folder,'Friendly Chat.exe'),
+      },{runtime});
+      assert.equal(await handlers.get('update-auto-supported')(),false);
+    }
+    for(const platform of ['win32','linux','darwin']) {
+      const handlers=new Map();
+      const calls=[];
+      const name=platform==='win32'?'Friendly.Chat.Setup.2.0.0.exe':'Friendly.Chat-2.0.0.AppImage';
+      const asset={name,browser_download_url:github+name,digest};
+      let body=payload;
+      let downloadStatus=200;
+      let launchFails=false;
+      let finalUrl='';
+      registerAutomaticUpdates({handle:(key,fn)=>handlers.set(key,fn)},{
+        isPackaged:true,getPath:()=>path.join(folder,'Friendly Chat.exe'),getVersion:()=> '1.0.0',
+        relaunch:options=>calls.push(options),quit:()=>calls.push('quit'),
+      },{
+        runtime:{platform,arch:'x64',env:{APPIMAGE:appImage,LOCALAPPDATA:folder},argv:['electron','--fixture']},
+        fetchImpl:async url=>url.startsWith('https://api.github.com')
+          ? Response.json({tag_name:'v2.0.0',assets:[asset]})
+          : Object.defineProperty(new Response(body,{status:downloadStatus}),'url',{value:finalUrl}),
+        spawnInstaller:(file,args,options)=>{
+          assert.deepEqual(args,['/S','--updated','--force-run']);
+          assert.deepEqual(options,{detached:true,stdio:'ignore',windowsHide:true});
+          try { assert.deepEqual(fs.readFileSync(file),payload); }
+          finally { fs.rmSync(path.dirname(file),{recursive:true,force:true}); }
+          const child=new EventEmitter();
+          child.unref=()=>calls.push('setup');
+          queueMicrotask(()=>launchFails ? child.emit('error',new Error('Could not launch setup')) : child.emit('spawn'));
+          return child;
+        },
+        defer:callback=>callback(),
+      });
+      const prepare=version=>handlers.get('update-auto-prepare')(null,version);
+      const install=(version,apply)=>handlers.get('update-auto-install')(null,version,apply);
+      assert.equal(await handlers.get('update-auto-supported')(),platform!=='darwin');
+      if(platform==='darwin') {
+        assert.match((await prepare('2.0.0')).error,/unavailable/);
+        continue;
+      }
+      assert.match((await install('2.0.0',true)).error,/matching update/);
+      assert.match((await prepare('3.0.0')).error,/release has changed/);
+      downloadStatus=404;
+      assert.match((await prepare('2.0.0')).error,/download failed/);
+      downloadStatus=200;
+      finalUrl='https://invalid.test/installer';
+      assert.match((await prepare('2.0.0')).error,/unexpected update download host/i);
+      finalUrl='';
+      body=Buffer.from('corrupt');
+      assert.match((await prepare('2.0.0')).error,/checksum/);
+      body=payload;
+      asset.digest='';
+      assert.match((await prepare('2.0.0')).error,/verified installer/);
+      asset.digest=digest;
+      finalUrl=github+name;
+      assert.deepEqual(await prepare('2.0.0'),{ready:true});
+      assert.match((await prepare('2.0.0')).error,/already running/);
+      assert.match((await install('3.0.0',true)).error,/matching update/);
+      assert.deepEqual(await install('2.0.0',false),{cancelled:true});
+      assert.deepEqual(await prepare('2.0.0'),{ready:true});
+      assert.equal(calls.length,0);
+      if(platform==='linux') assert.equal(fs.readFileSync(appImage,'utf8'),'old installer');
+      if(platform==='win32') {
+        launchFails=true;
+        assert.match((await install('2.0.0',true)).error,/Could not launch setup/);
+        launchFails=false;
+        assert.deepEqual(await prepare('2.0.0'),{ready:true});
+      }
+      assert.deepEqual(await install('2.0.0',true),{installing:true});
+      assert.match((await prepare('2.0.0')).error,/already running/);
+      if(platform==='linux') {
+        assert.deepEqual(fs.readFileSync(appImage),payload);
+        assert.deepEqual(calls,[{execPath:fs.realpathSync(appImage),args:['--fixture']},'quit']);
+      } else {
+        assert.deepEqual(calls,['setup','quit']);
+      }
+    }
+  } finally {
+    fs.rmSync(folder,{recursive:true,force:true});
+  }
+});
