@@ -4933,6 +4933,18 @@ function renderMessageBody(platform, text, opts = {}) {
     const emote = [...tokens].reverse().find(token => token.type === 'emote');
     if(emote) emote.cls += ' emote-gigantified';
   }
+  // IRC offsets include the reply prefix. Remove it only after tokenizing.
+  let replyMentioned = false;
+  if(platform === 'twitch' && opts.reply?.name && tokens[0]?.type === 'text') {
+    const names = [opts.reply.name, opts.reply.login].filter(Boolean).map(escapeRegExp);
+    const prefix = new RegExp('^@(?:' + names.join('|') + ')\\s+', 'i');
+    const first = tokens[0];
+    const original = first.text;
+    while(prefix.test(first.text)) first.text = first.text.replace(prefix, '');
+    const removed = original.slice(0, original.length - first.text.length);
+    replyMentioned = highlightMentionTokens([{ type: 'text', text: removed }], selfNames()).mentioned;
+  }
+
   // Expand plain-text runs into emotes and links.
   const expanded = [];
   tokens.forEach(token => {
@@ -4941,7 +4953,7 @@ function renderMessageBody(platform, text, opts = {}) {
   });
 
   const { tokens: finalTokens, mentioned } = highlightMentionTokens(expanded, selfNames());
-  return { html: serializeTokens(finalTokens), mentioned };
+  return { html: serializeTokens(finalTokens), mentioned: mentioned || replyMentioned };
 }
 
 function formatSystemMessage(txt) {
@@ -6268,6 +6280,8 @@ async function sendTwitch(text) {
   // Twitch send-chat-message requires the broadcaster's user ID and the sender's user ID.
   // We fetch the sender's ID from the token, then the broadcaster's ID from their login name.
   const replyToId = takePendingReply('twitch', text);
+  // Twitch supplies the recipient for threaded messages.
+  if(replyToId) text = text.slice(pendingReply.prefix.length).trimStart();
   const token = S.tokens.twitch;
   const clientId = extractClientId(CFG.twitch.url);
   const channel = S.channels.twitch;

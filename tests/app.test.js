@@ -731,6 +731,14 @@ describe('app: filters, targets and sending', () => {
     assertEqual(twitchBody.broadcaster_id, '1000');
     assertEqual(kickBody.text, 'hello everyone');
     assertEqual(a.$('#send-input').value, '');
+
+    a.api().replyToUser('Alice', 'twitch', 'p1');
+    a.$('#send-input').value = '@Alice hello';
+    a.click('#send-btn');
+    await a.tick(3);
+    assertEqual(twitchBody.reply_parent_message_id, 'p1');
+    assertEqual(twitchBody.message, 'hello');
+    assertEqual(kickBody.text, '@Alice hello');
   });
 
   it('explains that youtube messages go through the panel', async () => {
@@ -2047,6 +2055,27 @@ describe('app: twitch message quality', () => {
     const row = a.$('#feed .msg[data-platform="twitch"]');
     assertEqual(row.querySelector('.reply-name').textContent, '@Alice');
     assertIncludes(row.querySelector('.reply-text').textContent, 'what time is it');
+  });
+
+  it('shows the Twitch reply target once without shifting emotes or losing highlights', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const { S, addMsg } = a.api();
+    S.twitchUserLogin = 'alice';
+    const reply = { name: 'Alice', login: 'alice_live' };
+    addMsg('twitch', 'Bob', '@ALICE @alice_live Kappa', { reply, emoteMap: { 19: { id: '25', end: 23 } } });
+    addMsg('twitch', 'Bob', '@AliceFan hi @Alice', { reply });
+    addMsg('twitch', 'Bob', '@Alice hello', { reply: { name: 'Alice' } });
+    addMsg('twitch', 'Bob', 'Kappa', { reply, emoteMap: { 0: { id: '25', end: 4 } } });
+    a.flush();
+    const rows = a.$$('#feed .msg[data-platform="twitch"]');
+    assertEqual(rows[0].querySelector('.reply-name').textContent, '@Alice');
+    assertEqual(rows[0].querySelector('.m-body').textContent, '');
+    assertEqual(rows[0].querySelector('.m-body img').alt, 'Kappa');
+    assertEqual(rows[0].classList.contains('mention-highlight'), true);
+    assertEqual(rows[1].querySelector('.m-body').textContent, '@AliceFan hi @Alice');
+    assertEqual(rows[2].querySelector('.m-body').textContent, 'hello');
+    assertEqual(rows[3].querySelector('.m-body img').alt, 'Kappa');
   });
 
   it('gives a name colour one readable value per theme', async () => {
