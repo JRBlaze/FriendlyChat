@@ -85,6 +85,81 @@ async function withServer(config, fn) {
   }
 }
 
+describe('desktop: port-free HTTP routing', () => {
+  function desktop(config) {
+    let route;
+    const protocol = { handle(scheme, handler) {
+      assertEqual(scheme, 'http');
+      route = handler;
+    }};
+    const net = { fetch(request, options) {
+      assertEqual(options, { bypassCustomProtocolHandlers: true });
+      return new Response('external ' + request.url);
+    }};
+    const url = serverModule.registerDesktop(config, protocol, net);
+    return { url, request: (path, init) => route(new Request(new URL(path, url), init)) };
+  }
+
+  it('keeps the default address but binds only in explicit standalone mode', () => {
+    const listen = http.Server.prototype.listen;
+    const bindings = [];
+    http.Server.prototype.listen = function(port, host) {
+      bindings.push([port, host]);
+      return this;
+    };
+    try {
+      desktop({});
+      assertEqual(bindings, []);
+      serverModule.start();
+      assertEqual(bindings, [[8080, '127.0.0.1']]);
+    } finally {
+      http.Server.prototype.listen = listen;
+    }
+  });
+
+  it('serves the original sign-in origin, static assets and config without a listener', async () => {
+    const app = desktop({ twitch: { client_id: 'fixture' } });
+    assertEqual(app.url, 'http://localhost:8080/friendly-chat.html');
+    const callback = await app.request('/friendly-chat.html?code=fixture&state=kick');
+    assertIncludes(await callback.text(), '<title>Friendly Chat</title>');
+    assertIncludes(callback.headers.get('content-type'), 'text/html');
+    const config = await app.request('/config');
+    assertEqual(config.headers.get('access-control-allow-origin'), 'http://localhost:8080');
+    const data = await config.json();
+    assertEqual(data.port, 8080);
+    assertEqual(data.twitch.client_id, 'fixture');
+    assertEqual(data.version, require('../package.json').version);
+    assertEqual((await app.request('/config.json')).status, 403);
+    assertEqual((await app.request('/config', { method: 'OPTIONS' })).status, 204);
+    assertEqual(await (await app.request('/app-features.js', { method: 'HEAD' })).text(), '');
+  });
+
+  it('routes only the exact configured origin and passes other HTTP requests through once', async () => {
+    const app = desktop({ port: 9333 });
+    assertEqual(app.url, 'http://localhost:9333/friendly-chat.html');
+    for(const url of ['http://localhost:8080/config', 'http://localhost.example:9333/config']) {
+      assertEqual(await (await app.request(url)).text(), 'external ' + url);
+    }
+    assertEqual((await (await app.request('/config')).json()).port, 9333);
+  });
+
+  it('preserves POST bodies, query strings, OAuth redirects and the size limit', async () => {
+    let exchanged;
+    stubFetch(async (url, options) => {
+      if(url.endsWith('/kick-token')) exchanged = JSON.parse(options.body);
+      return { client_id: 'fixture' };
+    });
+    const app = desktop({ kick: { proxy_url: 'https://proxy.example' } });
+    const body = { code: 'example', code_verifier: 'verifier' };
+    const token = await app.request('/kick-token', { method: 'POST', body: JSON.stringify(body) });
+    assertEqual(token.status, 200);
+    assertEqual(exchanged, { ...body, redirect_uri: app.url });
+    assertEqual((await app.request('/kick-emotes?channel=test')).status, 200);
+    const huge = await app.request('/kick-send', { method: 'POST', body: 'a'.repeat(1024 * 1024 + 1) });
+    assertEqual((await huge.json()).error, 'Request body too large');
+  });
+});
+
 describe('server: static files and safety', () => {
   it('refuses malformed timeouts before resolving users or posting moderation requests', async () => {
     let calls=0;stubFetch(async()=>{calls++;return {};});

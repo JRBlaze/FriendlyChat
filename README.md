@@ -3,7 +3,7 @@
 A desktop app that merges live chat from Twitch, Kick and YouTube into one unified window. Built with Electron.
 
 ![Platform Support](https://img.shields.io/badge/platform-Windows%20%7C%20Mac%20%7C%20Linux-blue)
-![Version](https://img.shields.io/badge/version-1.6.0-green)
+![Version](https://img.shields.io/badge/version-1.11.10-green)
 
 ## What it does
 
@@ -53,6 +53,8 @@ xattr -cr /Applications/Friendly\ Chat.app
 Then try opening the app again. Alternatively go to **System Settings → Privacy & Security** and click **Open Anyway** if the option appears there.
 
 ## Getting started
+
+The desktop app works even when another program uses port 8080. Electron handles Friendly Chat's pages and API requests internally without opening a listening port. The existing `http://localhost:8080` address stays the same for saved settings and sign-in callbacks. Opening that address in a separate browser will reach whatever program owns the port.
 
 1. Launch Friendly Chat
 2. Click **Accounts** and connect Twitch and/or Kick
@@ -113,7 +115,7 @@ The app deliberately does not use electron-updater. Its silent self-update needs
 
 ## How YouTube works
 
-YouTube has no public chat API that works from a channel name alone, and a browser cannot read youtube.com directly because of cross-origin rules. Friendly Chat's local server does the work instead:
+YouTube has no public chat API that works from a channel name alone, and a browser cannot read youtube.com directly because of cross-origin rules. Friendly Chat handles this in the desktop app.
 
 1. It loads the channel's `/live` page to find the video that is streaming now.
 2. It reads the live chat page once for YouTube's own continuation token.
@@ -139,7 +141,7 @@ Run one suite with `node tests/run.js <name>` (`youtube`, `updater`, `server`, `
 
 `npm run test:features` runs the shared feature and Electron bootstrap unit tests. `npm run test:coverage` runs the full offline app suite with V8 coverage of the actual inline renderer, the bootstrap tests, and c8 coverage of `app-features.js`. It gates all shared-feature statements, branches, functions and lines at 100%, and separately gates changed executable renderer/server/main lines, functions and V8 block ranges at 100% against the current Git diff. Set `FC_COVERAGE_BASE` to a commit or tag to include committed changes; GitHub checks use the PR base or the preceding main commit. Invalid base references fail the check. These are changed-code measurements, not a claim of 100% coverage of the historical application. Reports are written to `coverage/`. GitHub runs these checks on Node 20 and 24 before merging release changes.
 
-`npm run test:smoke` opens a hidden Electron test window with an isolated temporary profile and offline fixtures. It checks the original preload, the emote picker order, the toggle, and one-row quick-bar geometry at 1280, 800 and 520px. It saves `app-smoke.png`; it does not send chat, moderate a live channel, or access signed-in platform windows.
+`npm run test:smoke` opens a hidden Electron test window with an isolated temporary profile and offline fixtures. It puts a second server on the app's test port and checks that the renderer, API requests and a simulated sign-in callback all work without contacting that server. Set `FC_SMOKE_PORT=8080` to exercise the default address when the port is free for the test fixture. It also checks the original preload, the emote picker order, the toggle, and one-row quick-bar geometry at 1280, 800 and 520px. It saves `app-smoke.png`; it does not send chat, moderate a live channel, or access signed-in platform windows.
 
 ## Built with
 
