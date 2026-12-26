@@ -1,6 +1,6 @@
 // Friendly Chat - Electron Main Process
 
-const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, screen, protocol, net, dialog } = require('electron');
 const path = require('path');
 const fs   = require('fs');
 const os   = require('os');
@@ -10,16 +10,18 @@ const yt   = require('./youtube');
 const updater = require('./updater');
 require('./automatic-update').registerAutomaticUpdates(ipcMain, app);
 
-// Only one copy of the app may own the local server port.
+// Keep a single desktop session and focus it on subsequent launches.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if(!gotSingleInstanceLock) {
   app.quit();
 }
 
-// Start server immediately — config.json holds all public credentials,
-// Kick secret is on the cloud proxy (never on this machine).
-const cfg = readConfig();
-const localServer = gotSingleInstanceLock ? require('./server').start(cfg) : null;
+let appUrl;
+
+function startupFailed(error) {
+  dialog.showErrorBox('Friendly Chat could not start', error.message);
+  app.quit();
+}
 
 function readConfig() {
   try {
@@ -373,21 +375,7 @@ function createWindow() {
     Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
-  let loaded = false;
-  const loadApp = () => {
-    if(loaded) return;
-    if(mainWindow && !mainWindow.isDestroyed()) {
-      loaded = true;
-      mainWindow.loadURL(`http://localhost:${cfg.port || 8080}/friendly-chat.html`);
-    }
-  };
-  // Prefer loading as soon as the server is listening, with a fallback timeout.
-  if(localServer.listening) {
-    loadApp();
-  } else {
-    localServer.once('listening', loadApp);
-    setTimeout(loadApp, 1500);
-  }
+  mainWindow.loadURL(appUrl).catch(startupFailed);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const isOAuth =
@@ -428,7 +416,10 @@ app.on('second-instance', () => {
 });
 
 if(gotSingleInstanceLock) {
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    appUrl = require('./server').registerDesktop(readConfig(), protocol, net);
+    createWindow();
+    app.on('activate', () => { if(!mainWindow) createWindow(); });
+  }).catch(startupFailed);
   app.on('window-all-closed', () => app.quit());
-  app.on('activate', () => { if(!mainWindow) createWindow(); });
 }

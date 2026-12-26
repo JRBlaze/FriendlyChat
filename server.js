@@ -7,6 +7,7 @@
 //   * YouTube channel resolution and live chat polling (cross-origin, no CORS)
 
 const http = require('http');
+const { Readable } = require('node:stream');
 const fs   = require('fs');
 const path = require('path');
 const yt   = require('./youtube');
@@ -60,8 +61,7 @@ function readBody(req) {
   });
 }
 
-function start(CFG = {}) {
-  const PORT      = CFG.port || 8080;
+function createHandler(CFG, PORT) {
   const PROXY_URL = (CFG.kick?.proxy_url || '').replace(/\/$/, '');
   const HAS_KICK  = !!PROXY_URL;
   const ROOT      = __dirname;
@@ -98,7 +98,7 @@ function start(CFG = {}) {
     }
   }
 
-  const server = http.createServer(async (req, res) => {
+  return async (req, res) => {
     let requestUrl;
     try {
       requestUrl = new URL(req.url, `http://localhost:${PORT}`);
@@ -454,7 +454,47 @@ function start(CFG = {}) {
       res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
       res.end(req.method === 'HEAD' ? undefined : data);
     });
+  };
+}
+
+// Electron keeps the existing origin for localStorage and registered OAuth
+// callbacks, but resolves it in-process. No TCP listener owns this address.
+function registerDesktop(config, protocol, net) {
+  const port = config.port || 8080;
+  const origin = new URL(`http://localhost:${port}`).origin;
+  const handle = createHandler(config, port);
+
+  protocol.handle('http', request => {
+    if(new URL(request.url).origin !== origin) {
+      return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    }
+
+    // Adapt Electron's Fetch API to the same streaming body limit and
+    // single-response routes used by the standalone HTTP server.
+    const req = Readable.from(request.body || []);
+    req.url = request.url;
+    req.method = request.method;
+    return new Promise((resolve, reject) => {
+      const headers = {};
+      let status = 200;
+      const res = {
+        setHeader(name, value) { headers[name] = value; },
+        writeHead(code, fields) {
+          status = code;
+          Object.assign(headers, fields);
+        },
+        end(body) { resolve(new Response(body, { status, headers })); },
+      };
+      handle(req, res).catch(reject);
+    });
   });
+  return origin + '/friendly-chat.html';
+}
+
+function start(CFG = {}) {
+  const PORT = CFG.port || 8080;
+  const HAS_KICK = !!CFG.kick?.proxy_url;
+  const server = http.createServer(createHandler(CFG, PORT));
 
   server.on('error', (err) => {
     if(err.code === 'EADDRINUSE') {
@@ -474,4 +514,4 @@ function start(CFG = {}) {
   return server;
 }
 
-module.exports = { start };
+module.exports = { start, registerDesktop };

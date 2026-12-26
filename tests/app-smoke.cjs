@@ -1,6 +1,8 @@
 // Offline smoke of the real original Electron preload and renderer, including
 // responsive emote geometry. Run with Electron, not Node. No platform actions.
-const {app,BrowserWindow,ipcMain,session}=require('electron');
+const {app,BrowserWindow,ipcMain,session,protocol,net}=require('electron');
+const http=require('node:http');
+const {once}=require('node:events');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
@@ -14,16 +16,42 @@ global.fetch=async()=>{throw Error('Offline fixture');};
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let server,window;
 app.whenReady().then(async()=> {
-  session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('http://localhost:18591/')&&!details.url.startsWith('data:')}));
-  server=require(path.join(root,'server.js')).start({port:18591,twitch:{client_id:'fixture'}});
-  if(!server.listening) await new Promise(resolve=>server.once('listening',resolve));
+  let foreignRequests=0;
+  server=http.createServer((_req,res)=>{foreignRequests++;res.end('Another application');});
+  server.listen(Number(process.env.FC_SMOKE_PORT || 0),'127.0.0.1');
+  await once(server,'listening');
+  const port=server.address().port;
+  const origin='http://localhost:'+port;
+  session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith(origin+'/')&&!details.url.startsWith('data:')}));
+  const url=require(path.join(root,'server.js')).registerDesktop({port,twitch:{client_id:'fixture'}},protocol,net);
+  assert.equal(url,origin+'/friendly-chat.html');
   window=new BrowserWindow({show:false,width:1280,height:800,webPreferences:{backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,preload:path.join(root,'preload.js')}});
   require(path.join(root,'automatic-update')).registerAutomaticUpdates(ipcMain,app);
   ipcMain.handle('window-always-on-top', (_event, enabled)=>{
     if(typeof enabled==='boolean') window.setAlwaysOnTop(enabled);
     return window.isAlwaysOnTop();
   });
-  await window.loadURL('http://localhost:18591/friendly-chat.html');
+  await window.loadURL(url);
+  const result=await window.webContents.executeJavaScript(`(async()=>{
+    const config=await (await fetch('/config')).json();
+    const post=await fetch('/kick-mod',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'ban',broadcasterId:2})});
+    return [config.twitch.client_id,config.port,getRedirectUri(),(await post.json()).error];
+  })()`);
+  assert.deepEqual(result,['fixture',port,url,'Could not resolve user ID for moderation target']);
+  window.webContents.setWindowOpenHandler(()=>({ action:'allow', overrideBrowserWindowOptions:{show:false} }));
+  const callback=await window.webContents.executeJavaScript(`new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('Missing OAuth callback')),5000);
+    window.addEventListener('message',event=>{
+      if(event.data?.type!=='oauth_callback') return;
+      clearTimeout(timeout);
+      resolve([event.origin,event.data.platform,event.data.token]);
+    });
+    window.open(getRedirectUri()+'#access_token=test-only&state=twitch','fixture');
+  })`);
+  assert.deepEqual(callback,[origin,'twitch','test-only']);
+  assert.equal(foreignRequests,0);
+  console.log('PASS: renderer, configuration, OAuth popup callback and POST with port '+port+' occupied.');
   for(const expected of [true,false]) {
     await window.webContents.executeJavaScript("document.getElementById('always-on-top').click()");
     await pause(100);
@@ -213,5 +241,6 @@ app.whenReady().then(async()=> {
   console.log('PASS: original Electron renderer, favorites/streamer/category order, quick-bar toggle and one-row 1–8 geometry at 1280/800/520px.');
   console.log('Screenshot: '+output);
   console.log('PASS: silent diagnostics, preserved event/feedback rows, readable notice styles, no overflow at all widths, and dark/light screenshots.');
+  assert.equal(foreignRequests,0,'the other application must receive no requests');
   window.destroy();server.close(()=>app.exit(0));
 }).catch(error=>{console.error(error);if(window&&!window.isDestroyed())window.destroy();if(server)server.close();app.exit(1);});
