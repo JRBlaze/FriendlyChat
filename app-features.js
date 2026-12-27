@@ -78,12 +78,12 @@
   }
 
   function destinations(text, targets, entries) {
-    // Cheer syntax must stay on Twitch even when both destinations are selected.
-    if(/\bcheer\d+\b/i.test(text)) return targets.filter(p => p === 'twitch');
-    const words = text.trim().split(/\s+/);
-    const names = new Set(entries.map(e => e.name));
-    if(!words.every(word => names.has(word))) return targets;
-    return targets.filter(platform => words.every(word => entries.some(e => e.platform === platform && e.name === word && usable(e))));
+    const words = new Set(text.trim().split(/\s+/));
+    const matches = entries.filter(e => words.has(e.name));
+    const names = [...new Set(matches.map(e => e.name))];
+    const cheer = /\bcheer\d+\b/i.test(text);
+    return targets.filter(platform => (!cheer || platform === 'twitch') &&
+      names.every(name => matches.some(e => e.platform === platform && e.name === name && usable(e))));
   }
 
   function retry(attempt) {
