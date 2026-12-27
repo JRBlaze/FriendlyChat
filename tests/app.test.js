@@ -741,6 +741,24 @@ describe('app: filters, targets and sending', () => {
     assertEqual(kickBody.text, '@Alice hello');
   });
 
+  it('keeps incompatible drafts and explains why neither chat received them', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const S = a.api().S;
+    S.auth.twitch = S.auth.kick = true;
+    S.channels.twitch = S.channels.kick = 'chan';
+    S.nativeEmotes.twitch.TwWave = {url:'tw.png'};
+    S.thirdPartyEmotes.kick.KickWave = {url:'ki.png'};
+    S.target.delete('kick');
+    for(const draft of [' hello KickWave ', 'TwWave and KickWave']){
+      a.type('#send-input', draft);
+      a.click('#send-btn');
+      assertEqual(a.$('#send-input').value, draft);
+      assertIncludes(a.$('#toast').textContent, 'No selected chat supports');
+      S.target.add('kick');
+    }
+  });
+
   it('explains that youtube messages go through the panel', async () => {
     const a = await boot();
     a.click('.skip-btn');

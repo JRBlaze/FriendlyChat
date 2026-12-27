@@ -6253,6 +6253,10 @@ function sendMsg() {
   const targets = command ? selected : ChatFeatures.destinations(text, selected, allEmoteEntries({ includeUnavailable:true }));
 
   if(!command && !targets.length){
+    if(selected.length){
+      showToast('Message kept. No selected chat supports all the emotes or Cheers in this message.');
+      return;
+    }
     showToast(S.channels.youtube && !S.channels.twitch && !S.channels.kick
       ? 'YouTube messages are sent from the YouTube panel'
       : 'No connected channels selected to send to');

@@ -63,7 +63,14 @@ test('Kick native emotes serialize correctly; unavailable/invalid/third-party to
   assert.equal(F.outgoing('kick','a b c d missing [emote:10:a]',native),'[emote:10:a] b c d missing [emote:10:a]');
   assert.equal(F.outgoing('twitch','a',native),'a');
 });
-test('emote-only routing requires each destination to support every emote and isolates Cheer', () => {
+test('routing checks every emote even alongside ordinary text and Cheers', () => {
+  const both = ['twitch','kick'];
+  const exclusive = [item('TwWave'),item('KickWave','kick')];
+  assert.deepEqual(F.destinations('hello TwWave',both,exclusive),['twitch']);
+  assert.deepEqual(F.destinations('KickWave hello',both,exclusive),['kick']);
+  assert.deepEqual(F.destinations('hello TwWave KickWave',both,exclusive),[]);
+  assert.deepEqual(F.destinations('Cheer100 KickWave',both,exclusive),[]);
+  assert.deepEqual(F.destinations('ordinary text',both,exclusive),both);
   const entries=[item('a'),item('a','kick'),item('b','kick'),item('blocked','kick',{selectable:false})];
   assert.deepEqual(F.destinations('a',['twitch','kick'],entries),['twitch','kick']);
   assert.deepEqual(F.destinations('a b',['twitch','kick'],entries),['kick']);
