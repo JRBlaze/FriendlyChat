@@ -210,6 +210,24 @@ describe('app improvements: original interface and emote controls',()=> {
     const b=await boot({storage:{friendly_chat_emote_favorites_v1:saved}});
     assertEqual(b.api().emotePreferences.favorites,['twitch:G']);
   });
+  it('keeps animated recent emotes mounted through resize and unrelated catalog refreshes',async()=> {
+    const a=await boot(),S=auth(a);
+    const bee=emote({source:'Kick Global',url:'https://cdn.example/beeBobble.gif'});
+    S.nativeEmotes.kick={beeBobble:bee};
+    a.api().emotePreferences.order.push('kick:beeBobble');
+    a.api().renderQuickEmotes();
+    const image=a.$('#quick-emotes img');
+    assertEqual(image.alt,'beeBobble');
+    a.window.dispatchEvent(new a.window.Event('blur'));
+    a.window.dispatchEvent(new a.window.Event('resize'));
+    assert(a.$('#quick-emotes img')===image,'resize replaced the animation');
+    S.nativeEmotes.twitch.other=emote();
+    a.window.eval('refreshEmotePickerIfOpen()');
+    assert(a.$('#quick-emotes img')===image,'catalog refresh replaced the animation');
+    bee.url='https://cdn.example/updated.gif';
+    a.api().renderQuickEmotes();
+    assertEqual(a.$('#quick-emotes img').src,bee.url);
+  });
   it('saves the quick-bar toggle, caps one row at eight, and inserts at the selected text',async()=> {
     const a=await boot(),S=auth(a);
     const records={};for(let i=0;i<12;i++) records['e'+i]=emote();

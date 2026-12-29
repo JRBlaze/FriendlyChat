@@ -270,6 +270,8 @@ html[data-animations="off"] .msg,html[data-animations="off"] .sys-msg{animation:
 .m-dot.twitch{background:var(--twitch);}
 .m-dot.kick{background:var(--kick);}
 .m-dot.youtube{background:var(--youtube);}
+.m-platform{flex:none;font-size:var(--chat-font-size);line-height:1;}
+.m-platform svg{width:max(16px,1em);height:max(16px,1em);vertical-align:middle;}
 .m-time{font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--text-muted);flex-shrink:0;min-width:38px;}
 .m-author{font-size:var(--chat-font-size);font-weight:500;flex-shrink:0;cursor:pointer;}
 .m-author.twitch{color:var(--twitch);}
@@ -534,6 +536,21 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
 </style>
 </head>
 <body>
+
+<!-- Shared platform artwork adapted from Simple Icons (https://simpleicons.org). -->
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="logo-twitch" viewBox="0 0 28 28">
+    <path fill="#9146ff" d="M7 0 2 5v18h6v5l5-5h4l9-9V0Z"/>
+    <path fill="white" fill-rule="evenodd" d="M8 2h16v11l-4 4h-4l-3.5 3.5V17H8ZM13.5 5.5v6h2v-6ZM19 5.5v6h2v-6Z"/>
+  </symbol>
+  <symbol id="logo-kick" viewBox="0 0 9 9">
+    <path fill="var(--kick)" d="M.5 0h3v2h1V1h1V0h3v3h-1v1h-1v1h1v1h1v3h-3V8h-1V7h-1v2h-3Z"/>
+  </symbol>
+  <symbol id="logo-youtube" viewBox="0 0 24 24">
+    <path fill="#ff0033" d="M23.5 6.2A3 3 0 0 0 21.38 4.06C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.51A3 3 0 0 0 .5 6.2C0 8.07 0 12 0 12s0 3.93.5 5.8a3 3 0 0 0 2.12 2.14c1.88.51 9.38.51 9.38.51s7.5 0 9.38-.51a3 3 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.8Z"/>
+    <path fill="white" d="M9.55 8.43v7.14L15.82 12Z"/>
+  </symbol>
+</svg>
 
 <div id="oauth-overlay">
   <div class="oauth-modal">
@@ -5301,7 +5318,8 @@ function addMsg(platform, author, text, opts = {}) {
     : '';
 
   el.innerHTML = replyContextHtml(platform, opts.reply)
-    + `<div class="m-dot ${platform}"></div>`
+    + `<span class="m-platform" role="img" aria-label="${CFG[platform].name}" title="${CFG[platform].name}">`
+    + `<svg aria-hidden="true"><use href="#logo-${platform}"></use></svg></span>`
     + `<span class="m-time">${ftime(opts.timestamp || null)}</span>`
     + firstTag
     + `<span class="m-author ${platform}"${colorAttr} data-user="${escapeHtml(author)}" data-platform="${platform}"${userIdAttr}${replyAttr}>`
@@ -5477,13 +5495,18 @@ function allEmoteEntries({ includeUnavailable = false } = {}) {
 
 const emotePreferences = ChatFeatures.preferences(localStorage);
 let quickEmoteItems = [];
+let quickEmoteMarkup = '';
 function renderQuickEmotes() {
   const bar = document.getElementById('quick-emotes');
   bar.hidden = !settings.showQuickEmotes;
   if(bar.hidden) return;
   quickEmoteItems = emotePreferences.recent(allEmoteEntries(), S.channels, bar.clientWidth || 320);
-  bar.innerHTML = quickEmoteItems.map((item,index) => `<button type="button" data-quick="${index}" aria-label="Insert ${escapeHtml(item.name)} (${item.platform})"><img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy"></button>`).join('')
+  const markup = quickEmoteItems.map((item,index) => `<button type="button" data-quick="${index}" aria-label="Insert ${escapeHtml(item.name)} (${item.platform})"><img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}"></button>`).join('')
     || '<span class="quick-empty">Recently sent emotes will appear here</span>';
+  // Preserve running animations when a resize or catalog refresh leaves the bar unchanged.
+  if(markup === quickEmoteMarkup) return;
+  bar.innerHTML = markup;
+  quickEmoteMarkup = markup;
 }
 document.getElementById('quick-emotes').addEventListener('click', e => {
   const button = e.target.closest('[data-quick]');
