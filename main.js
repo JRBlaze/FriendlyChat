@@ -355,9 +355,20 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.js'),
+      // Chat often stays visible on another monitor while a game has focus.
+      backgroundThrottling: false,
     },
     autoHideMenuBar: true,
   });
+
+  // Allow Electron to save resources when the chat is actually put away.
+  const chat = mainWindow;
+  const syncThrottling = () => {
+    chat.webContents.backgroundThrottling = !chat.isVisible() || chat.isMinimized();
+  };
+  for(const event of ['hide', 'show', 'minimize', 'restore']) {
+    chat.on(event, syncThrottling);
+  }
 
   mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags, dictionarySuggestions }) => {
     if(!isEditable && !selectionText) return;

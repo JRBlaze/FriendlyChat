@@ -93,6 +93,19 @@ test('Electron registers desktop routes once before loading the isolated window'
       assert.equal(window.options.webPreferences.contextIsolation,true);
       assert.equal(window.options.webPreferences.nodeIntegration,false);
       assert.equal(window.options.webPreferences.nodeIntegrationInSubFrames,undefined);
+      assert.equal(window.options.webPreferences.backgroundThrottling,false);
+      window.webContents.backgroundThrottling=window.options.webPreferences.backgroundThrottling;
+      for(const [event,visible,minimized,throttle] of [
+        ['blur',true,false,false], ['minimize',true,true,true],
+        ['restore',true,false,false], ['hide',false,false,true],
+        ['show',true,true,true], ['restore',true,false,false],
+        ['hide',false,false,true], ['show',true,false,false],
+      ]) {
+        window.isVisible=()=>visible;
+        window.isMinimized=()=>minimized;
+        window.emit(event);
+        assert.equal(window.webContents.backgroundThrottling,throttle,event);
+      }
       const flags = {canCut:true,canCopy:true,canPaste:true};
       const rightClick = params => window.webContents.emit('context-menu', {}, {dictionarySuggestions:[], ...params});
       const replacements=[];

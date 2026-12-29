@@ -3,13 +3,13 @@
 A desktop app that merges live chat from Twitch, Kick and YouTube into one unified window. Built with Electron.
 
 ![Platform Support](https://img.shields.io/badge/platform-Windows%20%7C%20Mac%20%7C%20Linux-blue)
-![Version](https://img.shields.io/badge/version-1.11.11-green)
+![Version](https://img.shields.io/badge/version-1.11.12-green)
 
 ## What it does
 
 Friendly Chat lets you watch and participate in Twitch, Kick and YouTube chats in one place.
 
-- View Twitch, Kick and YouTube chat in a single merged feed
+- View Twitch, Kick and YouTube chat in a single merged feed with a platform logo beside each message
 - Join the same channel name on every platform at once with **Join all**
 - Open a YouTube live chat from a channel name or `@handle` — no need to hunt down the livestream URL
 - Filter the feed by platform

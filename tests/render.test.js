@@ -13,6 +13,30 @@ function body(app, index = 0) {
   return app.$$('#feed .msg .m-body')[index]?.innerHTML || '';
 }
 
+describe('render: message platform logos', () => {
+  for (const [platform, label, options] of [
+    ['twitch', 'Twitch', { reply: { name: 'Alice', text: 'Hi' } }],
+    ['kick', 'Kick', { history: true }],
+    ['youtube', 'YouTube', { superChat: '$5' }],
+  ]) {
+    it(`replaces the ${label} message dot with one accessible logo before the time`, async () => {
+      const a = await boot();
+      a.api().addMsg(platform, 'Viewer', 'Hello', options);
+      a.flush();
+      const row = a.$('#feed .msg');
+      assert(!row.querySelector('.m-dot'));
+      assertEqual(row.querySelectorAll('.m-platform').length, 1);
+      const logo = row.querySelector('.m-time').previousElementSibling;
+      assert(logo.matches('.m-platform[role="img"]'));
+      assertEqual(logo.getAttribute('aria-label'), label);
+      const href = logo.querySelector('svg use').getAttribute('href');
+      assertEqual(href, '#logo-' + platform);
+      assert(a.$(href + ' path[d]'), 'the referenced artwork must be bundled');
+      assertEqual(logo.textContent, '');
+    });
+  }
+});
+
 describe('render: escaping and links', () => {
   it('escapes HTML in message bodies and author names', async () => {
     const a = await boot();
