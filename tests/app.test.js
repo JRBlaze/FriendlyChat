@@ -138,6 +138,27 @@ describe('app: twitch channel', () => {
     assertIncludes(a.$('#feed .sys-msg.event').textContent, 'Sarah resubscribed (12 months)');
   });
 
+  it('renders a shared watch streak with the viewer message and emotes exactly once', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const ws = await joinTwitch(a);
+    ws.emit('@msg-id=viewermilestone;display-name=Mia;msg-param-category=watch-streak;msg-param-value=115;'
+      + 'msg-param-copoReward=450;system-msg=Mia\\swatched\\s115\\sstreams;emotes=25:0-4 '
+      + ':tmi.twitch.tv USERNOTICE #somestreamer :Kappa still here!\r\n');
+    ws.emit('@msg-id=sharedchatnotice;source-msg-id=resub;display-name=Sam;msg-param-cumulative-months=12;'
+      + 'msg-param-should-share-streak=1;msg-param-streak-months=4;msg-param-sub-plan=Prime '
+      + ':tmi.twitch.tv USERNOTICE #somestreamer :Great stream!\r\n');
+    ws.emit('@msg-id=new-event;system-msg=Alex\\scollected\\s8\\s<tokens> :tmi.twitch.tv USERNOTICE #somestreamer\r\n');
+    a.flush();
+    const rows = a.$$('#feed .sys-msg.event .sys-body');
+    assertEqual(rows.length, 3);
+    assertEqual(rows[0].textContent, 'Mia shared a watch streak of 115 streams (+450 channel points).  still here!');
+    assertEqual(rows[0].querySelector('.sys-said .chat-emote').alt, 'Kappa');
+    assertEqual(rows[1].textContent, 'Sam resubscribed (12 months, 4-month streak, Prime). Great stream!');
+    assertEqual(rows[2].textContent, 'Alex collected 8 <tokens>');
+    assert(!rows[2].querySelector('tokens'));
+  });
+
   it('dims messages when a viewer is timed out', async () => {
     const a = await boot();
     a.click('.skip-btn');
@@ -548,6 +569,27 @@ describe('app: youtube channel', () => {
     assertEqual(a.api().S.nativeEmotes.youtube[':_cozy:'].url, 'https://yt3.ggpht.com/cozy.png');
   });
 
+  it('keeps YouTube emoji and channel emotes in their original groups and supports favorites', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    stubYouTube(a, { messages: [], emotes: {
+      ':smile:': { url: 'https://yt3.ggpht.com/smile.png' },
+      ':_cozy:': { url: 'https://yt3.ggpht.com/cozy.png', source: 'YouTube Channel' },
+    } });
+    a.type('#ci-youtube', 'somechannel');
+    a.click('#jb-youtube');
+    await a.tick(4);
+    a.click('#emote-btn');
+    const labels = () => a.$$('#emote-jump option').map(o => o.textContent);
+    assertEqual(labels(), ['Jump to section', 'YouTube', 'YouTube Channel']);
+    a.click('#emote-results [aria-label="Favorite :_cozy:"]');
+    assertEqual(labels(), ['Jump to section', 'Favorites', 'YouTube']);
+    a.click('#emote-results [aria-label="Favorite :_cozy:"]');
+    assertEqual(labels(), ['Jump to section', 'YouTube', 'YouTube Channel']);
+    a.click('#emote-results img[alt=":_cozy:"]');
+    assertEqual(a.$('#send-input').value, ':_cozy: ');
+  });
+
   it('points the side panel at the resolved stream', async () => {
     const a = await boot();
     a.click('.skip-btn');
@@ -824,13 +866,116 @@ describe('app: autocomplete and emote picker', () => {
     a.click('#emote-btn');
     assertEqual(a.$('#emote-count').textContent, '4');
     assertEqual(a.$$('#emote-results .emote-grid-item').length, 4);
-    assertEqual(a.$$('#emote-results .ac-header').length, 4);
+    assertEqual(a.$$('#emote-results .ac-header').map(h => h.textContent),
+      ['Current Channel (1)', 'Global Emotes (1)', '7TV Emotes (1)', 'YouTube Channel (1)']);
 
     a.type('#emote-search', 'cat');
     assertEqual(a.$$('#emote-results .emote-grid-item').length, 1);
 
     a.click('#emote-results .emote-grid-item');
     assertEqual(a.$('#send-input').value, 'catJAM ');
+  });
+
+  it('jumps to sections and named channels, updating the menu after filtering', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const S = a.api().S;
+    S.channels.twitch = 'home';
+    const wave = { url: 'https://x/1.png', source: 'Twitch Sub' };
+    S.nativeEmotes.twitch = {
+      Hey: { ...wave, owner: 'Home' }, Bye: { ...wave, owner: 'Zed' },
+      Hi: { ...wave, owner: 'Amy' }, Love: { ...wave, source: 'Twitch Bits' },
+    };
+    S.thirdPartyEmotes.twitch = { Fan: { ...wave, owner: 'Home', source: 'FFZ' } };
+    a.click('#emote-btn');
+    const labels = () => a.$$('#emote-jump option').map(o => o.textContent);
+    assertEqual(labels(), ['Jump to section', 'Current Channel', 'Other Channels A-Z', 'Unlocked Emotes',
+      'FrankerFaceZ Emotes', 'Amy · Twitch', 'Zed · Twitch']);
+    const popup = a.$('#autocomplete-popup');
+    const jump = a.$('#emote-jump');
+    Object.defineProperty(a.$('.ac-search-wrap'), 'offsetHeight', { value: 45 });
+    for (const option of [...jump.options].slice(1)) {
+      const heading = a.document.getElementById(option.value);
+      Object.defineProperty(heading, 'offsetTop', { value: option.index * 100 });
+      a.change('#emote-jump', option.value);
+      assertEqual(popup.scrollTop, option.index * 100 - 45);
+      assertEqual(a.document.activeElement.id, heading.id);
+      assertEqual(jump.value, '');
+    }
+    a.change('#emote-jump', '');
+    a.type('#emote-search', 'bye');
+    assertEqual(popup.scrollTop, 0);
+    assertEqual(labels(), ['Jump to section', 'Other Channels A-Z', 'Zed · Twitch']);
+    a.type('#emote-search', 'nothing');
+    assert(jump.disabled);
+    a.type('#emote-search', '');
+    assert(!jump.disabled);
+    a.key('#emote-jump', 'ArrowDown');
+    assert(popup.classList.contains('visible'));
+    a.key('#emote-jump', 'Escape');
+    assert(!popup.classList.contains('visible'));
+  });
+
+  it('requests follower emotes for the current room and ignores stale Twitch catalogs', async () => {
+    const a = await boot();
+    const S = a.api().S;
+    S.tokens.twitch = 'token';
+    S.twitchUserId = '55';
+    S.twitchBroadcasterId = '42';
+    S.channels.twitch = 'home';
+    const requested = [];
+    a.fetch.route('helix/chat/emotes/user', url => {
+      const id = new URL(url).searchParams.get('broadcaster_id');
+      requested.push(id);
+      return { data: [
+        { id: '100', name: 'Follow' + id, emote_type: 'follower', owner_id: id },
+        { id: '101', name: 'Special', emote_type: 'hypetrain', owner_id: '0' },
+        { id: '102', name: 'Basic', emote_type: 'smilies', owner_id: '0' },
+      ] };
+    });
+    const stale = a.window.eval('fetchTwitchUserEmotes()');
+    S.twitchBroadcasterId = '43';
+    await stale;
+    await a.window.eval('fetchTwitchUserEmotes()');
+    assertEqual(requested, ['42', '43']);
+    assert(!S.nativeEmotes.twitch.Follow42);
+    assert(S.nativeEmotes.twitch.Follow43.selectable);
+    assertEqual(S.nativeEmotes.twitch.Special.source, 'Twitch Unlocked');
+    assertEqual(S.nativeEmotes.twitch.Basic.source, 'Twitch Global');
+  });
+
+  it('browses all Twitch pages without search and can favorite and insert the last accessible emote', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const S = a.api().S;
+    S.auth.twitch = true;
+    S.tokens.twitch = 't';
+    S.twitchUserId = '55';
+    S.nativeEmotes.twitch = {
+      Global: { url: 'https://x/global.png', source: 'Twitch Global' },
+      Locked: { url: 'https://x/locked.png', source: 'Twitch Sub', selectable: false },
+    };
+    a.click('#emote-btn');
+    a.fetch.route('helix/chat/emotes/user', url => {
+      const cursor = new URL(url).searchParams.get('after');
+      if (cursor) {
+        assertEqual(cursor, 'second+/=');
+        return { data: [{ id: '999', name: 'LastWave', owner_id: '123' }] };
+      }
+      return {
+        data: Array.from({ length: 250 }, (_, i) => ({ id: String(i + 1), name: `Wave${i}`, owner_id: '123' })),
+        pagination: { cursor: 'second+/=' },
+      };
+    });
+    a.fetch.route('helix/users?id=', () => { throw Error('owner lookup unavailable'); });
+    await a.window.eval('fetchTwitchUserEmotes()');
+    assertEqual(a.$('#emote-search').value, '');
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 252);
+    assert(!a.$('#emote-results img[alt="Locked"]'));
+    a.click('#emote-results [aria-label="Favorite LastWave"]');
+    assertEqual(a.$('#emote-results .emote-grid-item img').alt, 'LastWave');
+    a.click('#emote-results .emote-grid-item');
+    assertEqual(a.$('#send-input').value, 'LastWave ');
   });
 
   it('tells the user when no emotes are loaded yet', async () => {
@@ -1517,8 +1662,8 @@ describe('app: kick emotes are available without being posted', () => {
     // hover preview names the emote at a size worth looking at.
     const names = a.$$('#emote-results .emote-grid-item img').map(el => el.getAttribute('alt')).sort();
     assertEqual(names, ['kickGlobal', 'kickSmile', 'streamerHype', 'streamerLove']);
-    assertIncludes(a.$('#emote-results').textContent, 'kickstreamer · Kick (2)');
-    assertIncludes(a.$('#emote-results').textContent, 'Kick Global (1)');
+    assertIncludes(a.$('#emote-results').textContent, 'Current Channel (2)');
+    assertIncludes(a.$('#emote-results').textContent, 'Global Emotes (2)');
   });
 
   it('makes subscriber emotes completable by name right away', async () => {
@@ -2142,6 +2287,23 @@ describe('app: kick message quality', () => {
     assertEqual(row.querySelector('.reply-name').textContent, '@Alice');
     assertIncludes(row.querySelector('.reply-text').textContent, 'ready?');
     assertIncludes(row.querySelector('.m-author').getAttribute('style'), '--author-dark:');
+  });
+
+  it('shows subscription months, gift messages and moderator names in Kick events', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    const ws = await joinKick(a);
+    const emit = (event, data) => ws.emit(JSON.stringify({ event, data: JSON.stringify(data) }));
+    emit('App\\Events\\SubscriptionEvent', { username: 'Alex', months: 15 });
+    emit('KicksGifted', { sender: { username: 'Pat' }, gift: { amount: 20, name: 'Rocket' }, message: 'Wow!' });
+    emit('App\\Events\\RewardRedeemedEvent', { username: 'Sam', reward_title: 'Say hello', user_input: '[emote:3:Hi]', emotes: [] });
+    emit('App\\Events\\UserBannedEvent', { user: { username: 'Spammer' }, banned_by: { username: 'ModBot' } });
+    a.flush();
+    const rows = a.$$('#feed .sys-msg.event .sys-body');
+    assertEqual(rows[0].textContent, 'Alex subscribed (15 months).');
+    assertEqual(rows[1].textContent, 'Pat sent Rocket (20 Kicks). Wow!');
+    assertEqual(rows[2].querySelector('.sys-said img').alt, 'Hi');
+    assertEqual(rows[3].textContent, 'Spammer was banned by ModBot.');
   });
 
   it('says a ban in words as well as striking the messages through', async () => {

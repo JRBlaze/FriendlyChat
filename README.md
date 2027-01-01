@@ -3,7 +3,7 @@
 A desktop app that merges live chat from Twitch, Kick and YouTube into one unified window. Built with Electron.
 
 ![Platform Support](https://img.shields.io/badge/platform-Windows%20%7C%20Mac%20%7C%20Linux-blue)
-![Version](https://img.shields.io/badge/version-1.11.12-green)
+![Version](https://img.shields.io/badge/version-1.11.13-green)
 
 ## What it does
 
@@ -20,7 +20,8 @@ Friendly Chat lets you watch and participate in Twitch, Kick and YouTube chats i
 - Kick's full emote list loads the moment you join, and its global set is cached so it is there before you join anything
 - Sound and/or desktop notification when your name is mentioned, each toggled separately
 - Tab autocomplete for emotes (`:emote`) and mentions (`@username`), plus a searchable emote picker
-- Favorite emotes with the star in the picker; favorites appear first, followed by streamer groups and then other categories
+- Browse every available emote or jump directly to a section or channel. Favorites appear first and YouTube keeps its own emoji and channel groups.
+- See watch streaks, subscription months, gift counts and membership milestones alongside viewer messages when supplied.
 - Optional quick access bar with up to eight recently sent emotes, shared across Twitch and Kick; turn it on or off in Settings
 - Recall sent messages with Up/Down, and copy a message from its username menu
 - Recover dropped connections automatically, including five-minute cooldowns after exhausted retry bursts and Kick’s replacement chat connection

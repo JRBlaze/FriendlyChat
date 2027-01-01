@@ -221,7 +221,8 @@ app.whenReady().then(async()=> {
   assert(await window.webContents.executeJavaScript(`document.getElementById('quick-emotes').hidden`));
   await window.webContents.executeJavaScript(`document.getElementById('set-quick-emotes').click();document.getElementById('settings-close').click();document.getElementById('emote-btn').click();`);
   const headers=await window.webContents.executeJavaScript(`[...document.querySelectorAll('#emote-results .ac-header')].map(e=>e.textContent)`);
-  assert.deepEqual(headers,['Favorites (1)','Streamer · Twitch (3)','Twitch Global (8)']);
+  assert.deepEqual(headers,['Favorites (1)','Other Channels A-Z (3)','Global Emotes (8)']);
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('.emote-channel').textContent`),'Streamer · Twitch (3)');
   window.setContentSize(1280,800);await pause(150);
   const decoded=await window.webContents.executeJavaScript(`(async()=>{
     const images=[...document.querySelectorAll('#emote-results img')];
