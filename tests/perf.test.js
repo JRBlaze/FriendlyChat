@@ -97,10 +97,9 @@ describe('perf: throughput', () => {
     const ms = timed(() => a.click('#emote-btn'));
     assert(ms < 4000, `emote picker took ${ms.toFixed(0)}ms to open`);
     assertEqual(a.$('#emote-count').textContent, '6000');
-    // A blank search exposes the entire catalog, including the last entry.
-    assertEqual(a.$$('#emote-results .emote-grid-item').length, 6000);
-    assertEqual(a.$('#emote-results [data-index="5999"] img').alt, 'emote5999');
-    assertNotIncludes(a.$('#emote-results').textContent, 'type to search');
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 250);
+    assertEqual(a.$('#emote-results [data-index="249"] img').alt, 'emote249');
+    assertEqual(a.$('#emote-results .ac-more').textContent, '+5750 more — type to search');
 
     const searchMs = timed(() => a.type('#emote-search', 'emote4242'));
     assert(searchMs < 1500, `emote search took ${searchMs.toFixed(0)}ms`);

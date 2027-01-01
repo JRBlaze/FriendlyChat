@@ -196,8 +196,7 @@ describe('app improvements: original interface and emote controls',()=> {
     S.nativeEmotes.twitch={Z:emote({owner:'Zed'}),A:emote({owner:'Amy'}),G:emote()};
     S.nativeEmotes.kick={K:emote({source:'Kick Emoji'}),hidden:emote({selectable:false})};
     a.click('#emote-btn');
-    assertEqual(a.$$('#emote-results .ac-header').map(e=>e.textContent),['Other Channels A-Z (2)','Global Emotes (2)']);
-    assertEqual(a.$$('#emote-results .emote-channel').map(e=>e.textContent),['Amy · Twitch (1)','Zed · Twitch (1)']);
+    assertEqual(a.$$('#emote-results .ac-header').map(e=>e.textContent),['Amy · Twitch (1)','Zed · Twitch (1)','Kick Emoji (1)','Twitch Global (1)']);
     a.click('[data-favorite="2"]');
     assertEqual(a.$('#emote-results .ac-header').textContent,'Favorites (1)');
     assertEqual(a.$$('#emote-results .emote-grid-item').length,4);
@@ -281,7 +280,7 @@ describe('app improvements: original interface and emote controls',()=> {
     assertEqual(S.nativeEmotes.twitch.World.source,'Twitch Global');
     assertEqual(S.nativeEmotes.twitch.Perk.source,'Twitch');
     a.click('#emote-btn');
-    assertEqual(a.$$('#emote-results .ac-header').map(e=>e.textContent),['Unlocked Emotes (1)','Global Emotes (1)']);
+    assertEqual(a.$$('#emote-results .ac-header').map(e=>e.textContent),['Twitch (1)','Twitch Global (1)']);
   });
   it('refreshes Twitch access from the complete user catalog and resolves streamer names',async()=> {
     const a=await boot(),S=auth(a);

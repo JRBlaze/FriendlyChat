@@ -569,7 +569,7 @@ describe('app: youtube channel', () => {
     assertEqual(a.api().S.nativeEmotes.youtube[':_cozy:'].url, 'https://yt3.ggpht.com/cozy.png');
   });
 
-  it('keeps YouTube emoji and channel emotes in their original groups and supports favorites', async () => {
+  it('keeps separate YouTube and YouTube Channel headings and restores them after unstarring', async () => {
     const a = await boot();
     a.click('.skip-btn');
     stubYouTube(a, { messages: [], emotes: {
@@ -580,12 +580,12 @@ describe('app: youtube channel', () => {
     a.click('#jb-youtube');
     await a.tick(4);
     a.click('#emote-btn');
-    const labels = () => a.$$('#emote-jump option').map(o => o.textContent);
-    assertEqual(labels(), ['Jump to section', 'YouTube', 'YouTube Channel']);
+    const labels = () => a.$$('#emote-results .ac-header').map(o => o.textContent);
+    assertEqual(labels(), ['YouTube (1)', 'YouTube Channel (1)']);
     a.click('#emote-results [aria-label="Favorite :_cozy:"]');
-    assertEqual(labels(), ['Jump to section', 'Favorites', 'YouTube']);
+    assertEqual(labels(), ['Favorites (1)', 'YouTube (1)']);
     a.click('#emote-results [aria-label="Favorite :_cozy:"]');
-    assertEqual(labels(), ['Jump to section', 'YouTube', 'YouTube Channel']);
+    assertEqual(labels(), ['YouTube (1)', 'YouTube Channel (1)']);
     a.click('#emote-results img[alt=":_cozy:"]');
     assertEqual(a.$('#send-input').value, ':_cozy: ');
   });
@@ -867,7 +867,7 @@ describe('app: autocomplete and emote picker', () => {
     assertEqual(a.$('#emote-count').textContent, '4');
     assertEqual(a.$$('#emote-results .emote-grid-item').length, 4);
     assertEqual(a.$$('#emote-results .ac-header').map(h => h.textContent),
-      ['Current Channel (1)', 'Global Emotes (1)', '7TV Emotes (1)', 'YouTube Channel (1)']);
+      ['7TV (1)', 'Kick Channel (1)', 'Twitch Global (1)', 'YouTube Channel (1)']);
 
     a.type('#emote-search', 'cat');
     assertEqual(a.$$('#emote-results .emote-grid-item').length, 1);
@@ -876,7 +876,7 @@ describe('app: autocomplete and emote picker', () => {
     assertEqual(a.$('#send-input').value, 'catJAM ');
   });
 
-  it('jumps to sections and named channels, updating the menu after filtering', async () => {
+  it('uses the v1.11.12 channel order, compact headings and name-only search', async () => {
     const a = await boot();
     a.click('.skip-btn');
     const S = a.api().S;
@@ -888,32 +888,33 @@ describe('app: autocomplete and emote picker', () => {
     };
     S.thirdPartyEmotes.twitch = { Fan: { ...wave, owner: 'Home', source: 'FFZ' } };
     a.click('#emote-btn');
-    const labels = () => a.$$('#emote-jump option').map(o => o.textContent);
-    assertEqual(labels(), ['Jump to section', 'Current Channel', 'Other Channels A-Z', 'Unlocked Emotes',
-      'FrankerFaceZ Emotes', 'Amy · Twitch', 'Zed · Twitch']);
+    const labels = () => a.$$('#emote-results .ac-header').map(o => o.textContent);
+    assertEqual(labels(), ['Amy · Twitch (1)', 'Home · Twitch (2)', 'Zed · Twitch (1)', 'Twitch Bits (1)']);
+    assertEqual(a.$$('#emote-results img').map(e => e.alt), ['Hi','Hey','Fan','Bye','Love']);
+    assertEqual(a.$('#emote-search').placeholder, 'Search emotes...');
+    assert(!a.$('#emote-jump') && !a.$('.joined-label'));
     const popup = a.$('#autocomplete-popup');
-    const jump = a.$('#emote-jump');
-    Object.defineProperty(a.$('.ac-search-wrap'), 'offsetHeight', { value: 45 });
-    for (const option of [...jump.options].slice(1)) {
-      const heading = a.document.getElementById(option.value);
-      Object.defineProperty(heading, 'offsetTop', { value: option.index * 100 });
-      a.change('#emote-jump', option.value);
-      assertEqual(popup.scrollTop, option.index * 100 - 45);
-      assertEqual(a.document.activeElement.id, heading.id);
-      assertEqual(jump.value, '');
-    }
-    a.change('#emote-jump', '');
+    a.type('#emote-search', 'home');
+    assertEqual(a.$('#emote-count').textContent, '0');
     a.type('#emote-search', 'bye');
-    assertEqual(popup.scrollTop, 0);
-    assertEqual(labels(), ['Jump to section', 'Other Channels A-Z', 'Zed · Twitch']);
-    a.type('#emote-search', 'nothing');
-    assert(jump.disabled);
-    a.type('#emote-search', '');
-    assert(!jump.disabled);
-    a.key('#emote-jump', 'ArrowDown');
+    assertEqual(labels(), ['Zed · Twitch (1)']);
+    a.key('#emote-search', 'ArrowDown');
     assert(popup.classList.contains('visible'));
-    a.key('#emote-jump', 'Escape');
+    a.key('#emote-search', 'Escape');
     assert(!popup.classList.contains('visible'));
+  });
+
+  it('closes the picker on a second click and handles a refresh without the grid', async () => {
+    const a = await boot();
+    a.click('.skip-btn');
+    a.api().S.nativeEmotes.twitch = { Wave: { url: 'https://x/wave.png', source: 'Twitch Global' } };
+    a.click('#emote-btn');
+    a.$('#emote-results').remove();
+    a.$('#emote-count').remove();
+    a.window.eval('renderEmotePickerBody()');
+    assertEqual(a.window.eval('AC.items.length'), 1);
+    a.click('#emote-btn');
+    assert(!a.$('#autocomplete-popup').classList.contains('visible'));
   });
 
   it('requests follower emotes for the current room and ignores stale Twitch catalogs', async () => {
@@ -944,7 +945,7 @@ describe('app: autocomplete and emote picker', () => {
     assertEqual(S.nativeEmotes.twitch.Basic.source, 'Twitch Global');
   });
 
-  it('browses all Twitch pages without search and can favorite and insert the last accessible emote', async () => {
+  it('loads all Twitch pages and finds, favorites and inserts emotes past the display limit', async () => {
     const a = await boot();
     a.click('.skip-btn');
     const S = a.api().S;
@@ -970,9 +971,15 @@ describe('app: autocomplete and emote picker', () => {
     a.fetch.route('helix/users?id=', () => { throw Error('owner lookup unavailable'); });
     await a.window.eval('fetchTwitchUserEmotes()');
     assertEqual(a.$('#emote-search').value, '');
-    assertEqual(a.$$('#emote-results .emote-grid-item').length, 252);
+    assertEqual(a.$('#emote-count').textContent, '252');
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 251);
+    assertEqual(a.$('#emote-results .ac-more').textContent, '+1 more — type to search');
+    assert(!a.$('#emote-results img[alt="LastWave"]'));
     assert(!a.$('#emote-results img[alt="Locked"]'));
+    a.type('#emote-search', 'lastwave');
     a.click('#emote-results [aria-label="Favorite LastWave"]');
+    a.type('#emote-search', '');
+    assertEqual(a.$('#emote-results .ac-header').textContent, 'Favorites (1)');
     assertEqual(a.$('#emote-results .emote-grid-item img').alt, 'LastWave');
     a.click('#emote-results .emote-grid-item');
     assertEqual(a.$('#send-input').value, 'LastWave ');
@@ -1662,8 +1669,9 @@ describe('app: kick emotes are available without being posted', () => {
     // hover preview names the emote at a size worth looking at.
     const names = a.$$('#emote-results .emote-grid-item img').map(el => el.getAttribute('alt')).sort();
     assertEqual(names, ['kickGlobal', 'kickSmile', 'streamerHype', 'streamerLove']);
-    assertIncludes(a.$('#emote-results').textContent, 'Current Channel (2)');
-    assertIncludes(a.$('#emote-results').textContent, 'Global Emotes (2)');
+    assertIncludes(a.$('#emote-results').textContent, 'kickstreamer · Kick (2)');
+    assertIncludes(a.$('#emote-results').textContent, 'Kick Global (1)');
+    assertIncludes(a.$('#emote-results').textContent, 'Kick Emoji (1)');
   });
 
   it('makes subscriber emotes completable by name right away', async () => {
