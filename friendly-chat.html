@@ -459,15 +459,8 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
 .emote-grid-item:hover{background:var(--surface3);}
 .emote-grid-item img{width:28px;height:28px;object-fit:contain;}
 .ac-search-wrap{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--border);padding:8px 10px;z-index:2;display:flex;gap:8px;align-items:center;}
-.ac-search{flex:1;min-width:0;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:'JetBrains Mono',monospace;padding:5px 8px;outline:none;}
+.ac-search{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:'JetBrains Mono',monospace;padding:5px 8px;outline:none;}
 .ac-search:focus{border-color:var(--border2);}
-.emote-jump{max-width:45%;padding:5px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);color:var(--text);font:inherit;font-size:12px;cursor:pointer;}
-.emote-jump:focus-visible{outline:2px solid var(--accent);}
-.emote-jump:disabled{opacity:.55;cursor:default;}
-#emote-results .ac-header{padding:7px 12px;color:var(--text);background:var(--surface2);font-weight:600;font-size:12px;}
-.emote-channel{padding:6px 12px 0;color:var(--text-muted);font-size:12px;overflow-wrap:anywhere;}
-.emote-grid{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;}
-@media(max-width:430px){.ac-search-wrap .ac-count{display:none;}}
 .ac-count{font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--text-dim);white-space:nowrap;}
 .ac-more{padding:4px 12px 10px;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--text-dim);}
 
@@ -5616,6 +5609,8 @@ if(window.ResizeObserver) {
 }
 window.addEventListener('resize', renderQuickEmotes);
 
+const EMOTE_PICKER_PER_GROUP = 250;
+
 // Renders the grid body only, so typing in the search box does not rebuild the
 // search input (and lose focus).
 function renderEmotePickerBody(query = '') {
@@ -5625,51 +5620,36 @@ function renderEmotePickerBody(query = '') {
   // Index by position in AC.items, which is what applyAutocomplete() reads.
   AC.items = matches;
 
-  const sections = ChatFeatures.groups(matches, emotePreferences.favorites, '', S.channels, S.twitchBroadcasterId);
+  const groups = ChatFeatures.groups(matches, emotePreferences.favorites, '');
   const countEl = document.getElementById('emote-count');
   if(countEl) countEl.textContent = `${matches.length}`;
 
   const body = document.getElementById('emote-results');
   if(!body) return;
 
-  const jump = document.getElementById('emote-jump');
-  const options = ['<option value="">Jump to section</option>'];
-  const channels = [];
-  jump.disabled = !sections.length;
   if(!matches.length) {
-    jump.innerHTML = options[0];
     body.innerHTML = `<div class="ac-more">No emotes match "${escapeHtml(query)}"</div>`;
     return;
   }
 
-  // Groups reorder the buttons. Keep their original selection indices in one pass.
-  const indices = new Map(matches.map((item, index) => [item, index]));
-  function renderChoice(item) {
-    const index = indices.get(item);
-    return `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
-      + `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy">`
-      + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`;
-  }
-
-  body.innerHTML = sections.map((section, i) => {
-    const id = `emote-section-${i}`;
-    const label = escapeHtml(section.label);
-    const count = section.groups.reduce((n, group) => n + group.items.length, 0);
-    options.push(`<option value="${id}">${label}</option>`);
-    return `<div class="ac-header" id="${id}" tabindex="-1">${label} (${count})</div>`
-      + section.groups.map((group, j) => {
-        let heading = '';
-        if(group.label) {
-          const channel = escapeHtml(group.label);
-          const anchor = `${id}-${j}`;
-          channels.push(`<option value="${anchor}">${channel}</option>`);
-          heading = `<div class="emote-channel" id="${anchor}" tabindex="-1">${channel} (${group.items.length})</div>`;
-        }
-        return heading + `<div class="emote-grid">${group.items.map(renderChoice).join('')}</div>`;
-      }).join('');
+  body.innerHTML = groups.map(group => {
+    const source = group.label;
+    const entries = group.items.map(item => ({ item, index: matches.indexOf(item) }));
+    const shown = entries.slice(0, EMOTE_PICKER_PER_GROUP);
+    const hidden = entries.length - shown.length;
+    return `<div class="ac-header">${escapeHtml(source)} (${entries.length})</div>`
+      + `<div style="display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;">`
+      + shown.map(({ item, index }) =>
+          // No `title`: the hover preview names it, at a size worth looking at,
+          // and the browser's tooltip appears on the same pause in the same
+          // place with less in it.
+          `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
+          + `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy">`
+          + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`
+        ).join('')
+      + `</div>`
+      + (hidden > 0 ? `<div class="ac-more">+${hidden} more — type to search</div>` : '');
   }).join('');
-  if(channels.length) options.push(`<optgroup label="Channels">${channels.join('')}</optgroup>`);
-  jump.innerHTML = options.join('');
 }
 
 function toggleEmotePicker() {
@@ -5699,35 +5679,21 @@ function toggleEmotePicker() {
 
   popup.innerHTML = `<div class="ac-search-wrap">`
     + `<input class="ac-search" id="emote-search" type="text" placeholder="Search emotes..." autocomplete="off">`
-    + `<select class="emote-jump" id="emote-jump" aria-label="Jump to emote section or channel"></select>`
     + `<span class="ac-count"><span id="emote-count">${items.length}</span> emotes</span>`
     + `</div><div id="emote-results"></div>`;
 
   renderEmotePickerBody('');
 
   const search = document.getElementById('emote-search');
-  search.addEventListener('input', () => {
-    popup.scrollTop = 0;
-    renderEmotePickerBody(search.value);
-  });
-  const jump = document.getElementById('emote-jump');
-  jump.addEventListener('change', () => {
-    const target = document.getElementById(jump.value);
-    if(!target) return;
-    // Keep the chosen heading visible below the sticky search row.
-    popup.scrollTop = target.offsetTop - search.parentElement.offsetHeight;
-    target.focus({ preventScroll: true });
-    jump.value = '';
-  });
-  popup.onkeydown = e => {
+  search?.addEventListener('input', () => renderEmotePickerBody(search.value));
+  search?.addEventListener('keydown', e => {
     if(e.key === 'Escape') { e.preventDefault(); closeAutocomplete(); document.getElementById('send-input').focus(); }
-  };
+  });
 
   positionPopup(popup);
   popup.style.display = 'block';
   popup.classList.add('visible');
-  popup.scrollTop = 0;
-  search.focus();
+  search?.focus();
 }
 
 // Positions the autocomplete popup just above the send bar

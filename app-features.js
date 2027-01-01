@@ -7,49 +7,19 @@
   const keyOf = item => `${item.platform}:${item.name}`;
   const usable = item => item.selectable !== false && !!item.url;
 
-  const sectionOrder = [
-    'Favorites', 'Current Channel', 'Other Channels A-Z', 'Unlocked Emotes',
-    'Global Emotes', 'BTTV Emotes', '7TV Emotes', 'FrankerFaceZ Emotes',
-    'YouTube', 'YouTube Channel',
-  ];
-
-  function emoteSection(item, favorites, channels, twitchBroadcasterId) {
-    if(favorites.has(keyOf(item))) return 'Favorites';
-    if(item.platform === 'youtube') return item.source === 'YouTube Channel' ? 'YouTube Channel' : 'YouTube';
-    // Provider emotes can carry the current channel as their owner too.
-    if(item.source === 'BTTV') return 'BTTV Emotes';
-    if(item.source === '7TV') return '7TV Emotes';
-    if(item.source === 'FFZ') return 'FrankerFaceZ Emotes';
-    if(item.source === 'Twitch Unlocked' || item.source === 'Kick Collectibles') return 'Unlocked Emotes';
-    if(item.channel ||
-       (item.platform === 'twitch' && item.ownerId && item.ownerId === twitchBroadcasterId)) return 'Current Channel';
-    if(item.owner) {
-      const current = channels[item.platform];
-      return current && item.owner.toLowerCase() === current.toLowerCase() ? 'Current Channel' : 'Other Channels A-Z';
-    }
-    if(item.source === 'Twitch Channel' || item.source === 'Kick Channel') return 'Current Channel';
-    if(/(?:Global|Emoji)$/.test(item.source)) return 'Global Emotes';
-    return 'Unlocked Emotes';
-  }
-
-  function groups(entries, favorites, query, channels = {}, twitchBroadcasterId = null) {
-    const sections = new Map();
-    const starred = new Set(favorites);
+  function groups(entries, favorites, query) {
+    const result = new Map();
     const q = query.trim().toLowerCase();
     for(const item of entries) {
       if(!usable(item) || !item.name.toLowerCase().includes(q)) continue;
-      const section = emoteSection(item, starred, channels, twitchBroadcasterId);
-      if(!sections.has(section)) sections.set(section, new Map());
-      const groups = sections.get(section);
-      const label = section === 'Other Channels A-Z'
-        ? `${item.owner} · ${item.platform === 'twitch' ? 'Twitch' : 'Kick'}` : '';
-      if(!groups.has(label)) groups.set(label, { label, items: [] });
-      groups.get(label).items.push(item);
+      const favorite = favorites.includes(keyOf(item));
+      const label = favorite ? 'Favorites' : item.owner
+        ? `${item.owner} · ${item.platform === 'twitch' ? 'Twitch' : 'Kick'}` : item.source;
+      const rank = favorite ? 0 : item.owner ? 1 : 2;
+      if(!result.has(label)) result.set(label, { label, rank, items: [] });
+      result.get(label).items.push(item);
     }
-    return sectionOrder.filter(label => sections.has(label)).map(label => ({
-      label,
-      groups: [...sections.get(label).values()].sort((a,b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
-    }));
+    return [...result.values()].sort((a,b) => a.rank - b.rank || a.label.localeCompare(b.label));
   }
 
   function readList(storage, key) {
