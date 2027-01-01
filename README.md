@@ -3,7 +3,7 @@
 A desktop app that merges live chat from Twitch, Kick and YouTube into one unified window. Built with Electron.
 
 ![Platform Support](https://img.shields.io/badge/platform-Windows%20%7C%20Mac%20%7C%20Linux-blue)
-![Version](https://img.shields.io/badge/version-1.11.14-green)
+![Version](https://img.shields.io/badge/version-1.11.15-green)
 
 ## What it does
 
@@ -86,7 +86,7 @@ happens to spell an emote name stays a name rather than turning into a picture.
 
 Kick needs a little care because its emote endpoint sits behind Cloudflare. Friendly Chat asks for it through a hidden Electron window that carries the app's own session (so a channel you subscribe to returns its subscriber emotes), falls back to the local server in browser mode, tries both of Kick's emote paths, and retries a couple of times if the first request is turned away. Kick's global and emoji sets are cached separately from channel sets, so they are restored at startup with no channel joined. Collecting emotes from live messages still exists, but only as a last resort.
 
-The picker lists **Favorites** first, then streamers alphabetically, then categories such as global emotes, emoji and collectibles. Each emote appears once per platform. Search keeps those groups and does not lose focus as catalogs refresh. Star buttons change favorites without inserting an emote or closing the picker.
+The picker lists **Favorites** first, then streamers alphabetically, then categories such as global emotes, emoji and collectibles. Scroll through every available emote without searching. Each emote appears once per platform. Search keeps those groups and does not lose focus as catalogs refresh. Star buttons change favorites without inserting an emote or closing the picker.
 
 The **Quick access emote bar** setting defaults to on. It shows the eight newest available emotes across joined Twitch and Kick channels, reducing the number to fit one row on narrow windows. Recent emotes are recorded after a successful send. Favorites and recent names stay on this device, and Twitch and Kick histories keep their platform identity. Clicking a recent emote inserts its name into the app composer. Kick native emotes are converted to Kick’s wire format when sent. Emote-only messages go only to destinations where every emote is available; Cheer text stays on Twitch.
 

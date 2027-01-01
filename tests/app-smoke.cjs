@@ -238,6 +238,21 @@ app.whenReady().then(async()=> {
   await pause(350);
   assert.equal(await window.webContents.executeJavaScript(`getComputedStyle(document.querySelector('.sys-body')).color`),'rgb(74, 85, 102)');
   fs.writeFileSync(output.replace(/\.png$/, '-light.png'),(await window.webContents.capturePage()).toPNG());
+  const lastEmote=await window.webContents.executeJavaScript(`(()=>{
+    document.getElementById('send-input').value='';
+    const store=window.__friendlyChat.S.nativeEmotes.twitch;
+    for(let i=12;i<300;i++) store['emote'+i]={...store.emote11};
+    document.getElementById('emote-btn').click();
+    const popup=document.getElementById('autocomplete-popup');
+    const last=popup.querySelector('img[alt="emote299"]');
+    popup.scrollTop=popup.scrollHeight;
+    const box=last.getBoundingClientRect();
+    const target=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+    if(popup.scrollTop===0 || document.getElementById('emote-search').value || target!==last) return null;
+    target.click();
+    return document.getElementById('send-input').value;
+  })()`);
+  assert.equal(lastEmote,'emote299 ','scroll to and insert the last emote without searching');
   console.log('PASS: original Electron renderer, favorites/streamer/category order, quick-bar toggle and one-row 1–8 geometry at 1280/800/520px.');
   console.log('Screenshot: '+output);
   console.log('PASS: silent diagnostics, preserved event/feedback rows, readable notice styles, no overflow at all widths, and dark/light screenshots.');

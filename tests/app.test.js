@@ -945,7 +945,7 @@ describe('app: autocomplete and emote picker', () => {
     assertEqual(S.nativeEmotes.twitch.Basic.source, 'Twitch Global');
   });
 
-  it('loads all Twitch pages and finds, favorites and inserts emotes past the display limit', async () => {
+  it('shows every Twitch page and lets users favorite and insert the last emote without searching', async () => {
     const a = await boot();
     a.click('.skip-btn');
     const S = a.api().S;
@@ -972,13 +972,11 @@ describe('app: autocomplete and emote picker', () => {
     await a.window.eval('fetchTwitchUserEmotes()');
     assertEqual(a.$('#emote-search').value, '');
     assertEqual(a.$('#emote-count').textContent, '252');
-    assertEqual(a.$$('#emote-results .emote-grid-item').length, 251);
-    assertEqual(a.$('#emote-results .ac-more').textContent, '+1 more — type to search');
-    assert(!a.$('#emote-results img[alt="LastWave"]'));
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 252);
+    assert(!a.$('#emote-results .ac-more'));
+    assert(a.$('#emote-results img[alt="LastWave"]'));
     assert(!a.$('#emote-results img[alt="Locked"]'));
-    a.type('#emote-search', 'lastwave');
     a.click('#emote-results [aria-label="Favorite LastWave"]');
-    a.type('#emote-search', '');
     assertEqual(a.$('#emote-results .ac-header').textContent, 'Favorites (1)');
     assertEqual(a.$('#emote-results .emote-grid-item img').alt, 'LastWave');
     a.click('#emote-results .emote-grid-item');
