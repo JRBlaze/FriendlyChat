@@ -97,13 +97,18 @@ describe('perf: throughput', () => {
     const ms = timed(() => a.click('#emote-btn'));
     assert(ms < 4000, `emote picker took ${ms.toFixed(0)}ms to open`);
     assertEqual(a.$('#emote-count').textContent, '6000');
-    assertEqual(a.$$('#emote-results .emote-grid-item').length, 250);
-    assertEqual(a.$('#emote-results [data-index="249"] img').alt, 'emote249');
-    assertEqual(a.$('#emote-results .ac-more').textContent, '+5750 more — type to search');
+    assertEqual(a.$$('#emote-results .emote-grid-item img').map(img => img.alt), Object.keys(store));
+    assert(!a.$('#emote-results .ac-more'));
 
     const searchMs = timed(() => a.type('#emote-search', 'emote4242'));
     assert(searchMs < 1500, `emote search took ${searchMs.toFixed(0)}ms`);
     assertEqual(a.$$('#emote-results .emote-grid-item').length, 1);
+    a.type('#emote-search', 'emote5');
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 1111);
+    a.type('#emote-search', '');
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 6000);
+    a.click('#emote-results img[alt="emote5999"]');
+    assertEqual(a.$('#send-input').value, 'emote5999 ');
   });
 
   it('filters a full feed quickly', async () => {

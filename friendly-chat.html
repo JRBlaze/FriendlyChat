@@ -5609,8 +5609,6 @@ if(window.ResizeObserver) {
 }
 window.addEventListener('resize', renderQuickEmotes);
 
-const EMOTE_PICKER_PER_GROUP = 250;
-
 // Renders the grid body only, so typing in the search box does not rebuild the
 // search input (and lose focus).
 function renderEmotePickerBody(query = '') {
@@ -5632,23 +5630,21 @@ function renderEmotePickerBody(query = '') {
     return;
   }
 
+  // Grouping changes display order. Look up each button's AC.items index in constant time.
+  const indices = new Map(matches.map((item, index) => [item, index]));
   body.innerHTML = groups.map(group => {
-    const source = group.label;
-    const entries = group.items.map(item => ({ item, index: matches.indexOf(item) }));
-    const shown = entries.slice(0, EMOTE_PICKER_PER_GROUP);
-    const hidden = entries.length - shown.length;
-    return `<div class="ac-header">${escapeHtml(source)} (${entries.length})</div>`
+    return `<div class="ac-header">${escapeHtml(group.label)} (${group.items.length})</div>`
       + `<div style="display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;">`
-      + shown.map(({ item, index }) =>
+      + group.items.map(item => {
+          const index = indices.get(item);
           // No `title`: the hover preview names it, at a size worth looking at,
           // and the browser's tooltip appears on the same pause in the same
           // place with less in it.
-          `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
+          return `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
           + `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy">`
-          + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`
-        ).join('')
-      + `</div>`
-      + (hidden > 0 ? `<div class="ac-more">+${hidden} more — type to search</div>` : '');
+          + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`;
+        }).join('')
+      + `</div>`;
   }).join('');
 }
 
