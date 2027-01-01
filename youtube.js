@@ -517,8 +517,12 @@ function parseChatActions(actions) {
     if (item.liveChatMembershipItemRenderer) {
       const renderer = item.liveChatMembershipItemRenderer;
       const msg = baseMessage(renderer, 'membership');
-      if (!msg.runs.length) {
-        msg.runs = [{ type: 'text', text: textFrom(renderer.headerSubtext) || 'became a member', url: '' }];
+      // Milestone duration and membership level can accompany a viewer comment.
+      const headers = [renderer.headerPrimaryText, renderer.headerSubtext].map(textFrom).map(s => s.trim()).filter(Boolean);
+      const summary = [...new Set(headers)].join(' · ');
+      if (summary || !msg.runs.length) {
+        const prefix = summary || 'became a member';
+        msg.runs.unshift({ type: 'text', text: prefix + (msg.runs.length ? ' · ' : ''), url: '' });
       }
       messages.push(msg);
       return;

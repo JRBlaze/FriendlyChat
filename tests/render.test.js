@@ -797,7 +797,74 @@ describe('render: emote previews', () => {
   });
 });
 
+describe('render: Twitch event details', () => {
+  it('keeps subscription totals separate from opted-in streaks and handles partial notices', async () => {
+    const a = await boot();
+    const notice = a.api().twitchUserNoticeSummary;
+    const sub = { 'msg-id': 'sub', login: 'Jo', 'msg-param-sub-plan': '2000', 'msg-param-months': '1' };
+    assertEqual(notice(sub), 'Jo subscribed (1 month, Tier 2).');
+    assertEqual(notice({ ...sub, 'msg-param-cumulative-months': '9', 'msg-param-streak-months': '3',
+      'msg-param-should-share-streak': '0' }), 'Jo subscribed (9 months, Tier 2).');
+    assertEqual(notice({ 'msg-id': 'resub', 'msg-param-streak-months': '6' }), 'Someone resubscribed (6-month streak).');
+    assertEqual(notice({ 'msg-id': 'sub', 'msg-param-sub-plan-name': 'VIP' }), 'Someone subscribed (VIP).');
+    assertEqual(notice({ 'msg-id': 'resub', 'msg-param-cumulative-months': '0', 'msg-param-streak-months': '-1',
+      'system-msg': 'Jo renewed for 7 months!' }), 'Jo renewed for 7 months!');
+    assertEqual(notice({ 'msg-id': 'announcement', login: 'Jo' }, 'Hello'), 'Jo posted a chat announcement. Hello');
+    assertEqual(notice(), 'Someone shared a chat notification.');
+  });
+
+  it('shows the milestone value, raid size, moderator tenure and Bits threshold when supplied', async () => {
+    const a = await boot();
+    const notice = a.api().twitchUserNoticeSummary;
+    const milestone = { 'msg-id': 'viewermilestone', login: 'Jo', 'msg-param-category': 'watch-streak' };
+    assertEqual(notice({ ...milestone, 'msg-param-value': '8' }), 'Jo shared a watch streak of 8 streams.');
+    assertEqual(notice(milestone), 'Jo shared a watch streak.');
+    assertEqual(notice({ ...milestone, 'system-msg': 'Jo watched 12 streams!' }), 'Jo watched 12 streams!');
+    assertEqual(notice({ ...milestone, 'msg-param-category': 'first-visit', 'msg-param-value': 4 }), 'Jo reached a first visit milestone (4).');
+    assertEqual(notice({ 'msg-id': 'viewermilestone' }), 'Someone reached a viewer milestone.');
+    assertEqual(notice({ 'msg-id': 'raid', 'msg-param-displayName': 'Jo', 'msg-param-viewerCount': '1' }), 'Jo is raiding with 1 viewer.');
+    assertEqual(notice({ 'msg-id': 'raid', 'msg-param-login': 'jo' }), 'jo is raiding.');
+    assertEqual(notice({ 'msg-id': 'modiversary', login: 'Sam', 'msg-param-months': '24' }), 'Sam has been a moderator for 24 months.');
+    assertEqual(notice({ 'msg-id': 'modiversary' }), 'Someone shared a moderator anniversary.');
+    assertEqual(notice({ 'msg-id': 'bitsbadgetier', 'msg-param-threshold': '1000' }), 'Someone earned the 1000 Bits badge.');
+    assertEqual(notice({ 'msg-id': 'bitsbadgetier' }), 'Someone earned a Bits badge.');
+  });
+
+  it('distinguishes gift duration, batch size and total gifts without identifying anonymous gifters', async () => {
+    const a = await boot();
+    const notice = a.api().twitchUserNoticeSummary;
+    const gift = { 'msg-id': 'subgift', login: 'Jo', 'msg-param-recipient-display-name': 'Lee',
+      'msg-param-gift-months': '3', 'msg-param-sub-plan': '1000', 'msg-param-sender-count': '40' };
+    assertEqual(notice(gift), 'Jo gifted a 3-month Tier 1 sub to Lee. 40 gifted subs in total.');
+    assertEqual(notice({ ...gift, 'msg-id': 'submysterygift', 'msg-param-mass-gift-count': '5' }),
+      'Jo gifted 5 Tier 1 subs to the community. 40 gifted subs in total.');
+    assertEqual(notice({ 'msg-id': 'anonsubgift', login: 'Jo', 'msg-param-recipient-user-name': 'lee' }),
+      'An anonymous user gifted a sub to lee.');
+    assertEqual(notice({ 'msg-id': 'anonsubmysterygift', 'msg-param-sender-count': '40' }),
+      'An anonymous user gifted subs to the community.');
+  });
+});
+
 describe('render: kick events', () => {
+  it('shows the supplied subscription duration, host audience and gift recipients', async () => {
+    const a = await boot();
+    const event = a.api().formatKickEventSummary;
+    assertEqual(event('ResubscriptionEvent', { subscriber: { username: 'Jo' }, months: '9', streak_months: 4 }),
+      'Jo resubscribed (9 months, 4-month streak).');
+    assertEqual(event('StreamHostEvent', { host_username: 'Jo', number_viewers: 31 }), 'Jo is hosting the channel with 31 viewers.');
+    assertEqual(event('GiftedSubscriptionsEvent', { gifter_username: 'Jo', gifted_usernames: ['Amy'] }), 'Jo gifted 1 sub to Amy.');
+    assertEqual(event('GiftedSubscriptionsEvent', { gifted_quantity: 20, gifted_usernames: ['Amy'] }), 'Someone gifted 20 subs.');
+    assertEqual(event('SubscriptionGiftedEvent', { receiver: 'Amy' }), 'Someone gifted a sub to Amy.');
+    assertEqual(event('GiftedSubscriptionsEvent'), 'Someone gifted subs.');
+    assertEqual(event('LuckyUsersWhoGotGiftSubscriptionsEvent', { usernames: ['A', 'B', 'C', 'D'] }),
+      'Someone gifted 4 subs to A, B, C, and more.');
+    assertEqual(event('LuckyUsersWhoGotGiftSubscriptionsEvent', { usernames: ['A', 'B'] }), 'Someone gifted 2 subs to A, B.');
+    assertEqual(event('KicksGifted'), 'Someone sent a gift.');
+    assertEqual(event('BitsEvent', { amount: 3 }), 'Someone cheered 3 bits.');
+    assertEqual(event('ChannelPointsRedeemedEvent'), 'Someone redeemed channel points.');
+    assertEqual(event('RewardRedeemedEvent'), 'Someone redeemed a reward.');
+  });
+
   it('names what was redeemed rather than only "channel points"', async () => {
     const a = await boot();
     assertEqual(a.api().formatKickEventSummary('App\\Events\\ChannelPointsRedeemedEvent', {

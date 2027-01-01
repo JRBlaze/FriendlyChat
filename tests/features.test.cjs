@@ -15,12 +15,23 @@ test('works in an ordinary browser without Node or extension globals', () => {
     assert.equal(typeof context.ChatFeatures.groups, 'function');
   }
 });
-test('favorites precede alphabetical streamers, then categories; each emote appears once', () => {
-  const list = [item('a','twitch',{owner:'Zed'}),item('b','kick',{owner:'Amy'}),item('c'),item('d','kick',{source:'Emoji'}),item('f')];
-  const groups = F.groups(list,['twitch:f'],'');
-  assert.deepEqual(groups.map(g=>g.label), ['Favorites','Amy · Kick','Zed · Twitch','Emoji','Global']);
-  assert.equal(groups.flatMap(g=>g.items).length,5);
-  assert.equal(F.groups(list,[],' A ')[0].items[0].name,'a');
+test('the picker groups every usable emote once in browsing order', () => {
+  const list = [
+    item('a','twitch',{owner:'Zed'}),item('b','kick',{owner:'amy'}),item('c'),item('d','kick',{source:'Emoji'}),item('f'),
+    item('one','twitch',{owner:'Room'}),item('two','twitch',{ownerId:'42',owner:'別名'}),
+    item('three','kick',{channel:true}),item('four','youtube',{source:'YouTube Channel'}),
+    item('five','twitch',{source:'Twitch Channel'}),item('six','kick',{source:'Kick Channel'}),
+    item('perk','twitch',{source:'Twitch Unlocked',owner:'room'}),item('bits','twitch',{source:'Twitch Bits'}),
+    item('custom','kick',{source:'Kick Collectibles'}),item('yt','youtube',{source:'YouTube'}),
+    ...['FFZ','7TV','BTTV'].map(source=>item(source,'twitch',{owner:'room',source})),
+  ];
+  const sections = F.groups(list,['twitch:f'],'',{twitch:'room',kick:'another'},'42');
+  assert.deepEqual(sections.map(g=>g.label), ['Favorites','Current Channel','Other Channels A-Z','Unlocked Emotes',
+    'Global Emotes','BTTV Emotes','7TV Emotes','FrankerFaceZ Emotes','YouTube','YouTube Channel']);
+  assert.deepEqual(sections[2].groups.map(g=>g.label), ['amy · Kick','Zed · Twitch']);
+  const names = sections.map(s=>s.groups.flatMap(g=>g.items.map(i=>i.name)));
+  assert.deepEqual(names,[['f'],['one','two','three','five','six'],['b','a'],['perk','bits','custom'],['c','d'],['BTTV'],['7TV'],['FFZ'],['yt'],['four']]);
+  assert.equal(F.groups(list,[],' A ')[0].groups[0].items[0].name,'a');
   assert.deepEqual(F.groups([item('x','twitch',{selectable:false}),item('y','kick',{url:''})],[],'x'),[]);
 });
 test('favorite toggles persist separately for identical names and survive unavailable emotes', () => {

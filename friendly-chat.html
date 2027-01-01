@@ -459,8 +459,15 @@ html[data-theme="light"] .msg.action .m-body[style*="--author-light"]{color:var(
 .emote-grid-item:hover{background:var(--surface3);}
 .emote-grid-item img{width:28px;height:28px;object-fit:contain;}
 .ac-search-wrap{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--border);padding:8px 10px;z-index:2;display:flex;gap:8px;align-items:center;}
-.ac-search{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:'JetBrains Mono',monospace;padding:5px 8px;outline:none;}
+.ac-search{flex:1;min-width:0;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:'JetBrains Mono',monospace;padding:5px 8px;outline:none;}
 .ac-search:focus{border-color:var(--border2);}
+.emote-jump{max-width:45%;padding:5px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);color:var(--text);font:inherit;font-size:12px;cursor:pointer;}
+.emote-jump:focus-visible{outline:2px solid var(--accent);}
+.emote-jump:disabled{opacity:.55;cursor:default;}
+#emote-results .ac-header{padding:7px 12px;color:var(--text);background:var(--surface2);font-weight:600;font-size:12px;}
+.emote-channel{padding:6px 12px 0;color:var(--text-muted);font-size:12px;overflow-wrap:anywhere;}
+.emote-grid{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;}
+@media(max-width:430px){.ac-search-wrap .ac-count{display:none;}}
 .ac-count{font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--text-dim);white-space:nowrap;}
 .ac-more{padding:4px 12px 10px;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--text-dim);}
 
@@ -2947,39 +2954,112 @@ function parseTwitchEmoteMap(emotesTag) {
   return Object.keys(emoteMap).length ? emoteMap : null;
 }
 
+// IRC counts are strings, while Kick also sends numbers. Never show missing
+// values, zero placeholders or malformed counts as milestones.
+function eventCount(...values) {
+  for(const value of values) {
+    if((typeof value === 'string' || typeof value === 'number') && /^\d+$/.test(value)
+        && Number.isSafeInteger(Number(value)) && Number(value) > 0) return Number(value);
+  }
+  return null;
+}
+
+function quantity(count, unit) {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+function subscriptionSummary(name, action, months, streak, plan) {
+  const details = [];
+  if(months) details.push(quantity(months, 'month'));
+  if(streak) details.push(`${streak}-month streak`);
+  if(plan) details.push(plan);
+  return `${name} ${action}${details.length ? ` (${details.join(', ')})` : ''}.`;
+}
+
 function twitchUserNoticeSummary(tags = {}, fallbackText = '') {
-  const msgId = tags['msg-id'] || 'notice';
-  const name = tags['display-name'] || tags['login'] || tags['msg-param-recipient-display-name'] || 'Someone';
-  const count = tags['msg-param-cumulative-months'] || tags['msg-param-months'] || '';
-  const giftCount = tags['msg-param-mass-gift-count'] || tags['msg-param-gift-months'] || tags['msg-param-sender-count'] || '';
-  const plan = tags['msg-param-sub-plan-name'] || tags['msg-param-sub-plan'] || '';
-  const tierLabel = tags['msg-param-sub-plan'] === '1000' ? 'Tier 1'
-    : tags['msg-param-sub-plan'] === '2000' ? 'Tier 2'
-      : tags['msg-param-sub-plan'] === '3000' ? 'Tier 3'
-        : '';
-
-  const summaryById = {
-    sub: `${name} subscribed${tierLabel ? ` (${tierLabel})` : ''}.`,
-    resub: `${name} resubscribed${count ? ` (${count} months)` : ''}${tierLabel ? ` (${tierLabel})` : ''}.`,
-    subgift: `${name} gifted a sub to ${(tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name'] || 'a viewer')}.`,
-    anonsubgift: `An anonymous user gifted a sub to ${(tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name'] || 'a viewer')}.`,
-    submysterygift: `${name} gifted ${giftCount || '?'} subs to the community.`,
-    anonsubmysterygift: `An anonymous user gifted ${giftCount || '?'} subs to the community.`,
-    giftpaidupgrade: `${name} continued their gifted sub.`,
-    anongiftpaidupgrade: `${name} continued an anonymous gifted sub.`,
-    primepaidupgrade: `${name} upgraded from Prime to a paid sub.`,
-    raid: `${name} is raiding with ${tags['msg-param-viewerCount'] || '?'} viewers.`,
-    ritual: `${name} sent a ritual message.`,
-    bitsbadgetier: `${name} reached Bits badge tier ${tags['msg-param-threshold'] || '?'}.`,
-    announcement: `${name} posted a chat announcement.`,
-    rewardgift: `${name} triggered a reward gift.`,
-    communitypayforward: `${name} paid a sub forward.`,
-    standardpayforward: `${name} paid a sub forward.`,
-  };
-
-  const summary = summaryById[msgId] || `${name} triggered ${msgId.replace(/_/g, ' ')}.`;
-  const extraText = fallbackText ? ` ${fallbackText}` : '';
-  return `${summary}${extraText}`.trim();
+  const id = tags['msg-id'] === 'sharedchatnotice' ? tags['source-msg-id'] : tags['msg-id'];
+  const name = tags['display-name'] || tags.login || tags['msg-param-displayName'] || tags['msg-param-login'] || 'Someone';
+  const system = (tags['system-msg'] || '').trim();
+  const plan = tags['msg-param-sub-plan'];
+  const tier = ({ 1000: 'Tier 1', 2000: 'Tier 2', 3000: 'Tier 3', prime: 'Prime' })[plan?.toLowerCase()]
+    || tags['msg-param-sub-plan-name'] || '';
+  const recipient = tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name']
+    || tags['msg-param-recipient-name'] || 'a viewer';
+  let summary;
+  switch(id) {
+    case 'viewermilestone': {
+      const value = eventCount(tags['msg-param-value']);
+      const category = tags['msg-param-category'];
+      if(category === 'watch-streak') {
+        const points = eventCount(tags['msg-param-copoReward']);
+        summary = value ? `${name} shared a watch streak of ${quantity(value, 'stream')}${points ? ` (+${quantity(points, 'channel point')})` : ''}.`
+          : system || `${name} shared a watch streak.`;
+      } else {
+        summary = system || `${name} reached a ${category?.replace(/[-_]/g, ' ') || 'viewer'} milestone${value ? ` (${value})` : ''}.`;
+      }
+      break;
+    }
+    case 'sub':
+    case 'resub': {
+      const months = eventCount(tags['msg-param-cumulative-months'], tags['msg-param-months']);
+      const hidden = /^(0|false)$/i.test(tags['msg-param-should-share-streak']);
+      const streak = hidden ? null : eventCount(tags['msg-param-streak-months']);
+      const action = id === 'resub' ? 'resubscribed' : 'subscribed';
+      summary = !months && !streak && !hidden && system
+        ? system : subscriptionSummary(name, action, months, streak, tier);
+      break;
+    }
+    case 'subgift':
+    case 'anonsubgift':
+    case 'submysterygift':
+    case 'anonsubmysterygift': {
+      const anonymous = id.startsWith('anon');
+      const giver = anonymous ? 'An anonymous user' : name;
+      const duration = eventCount(tags['msg-param-gift-months']);
+      const total = anonymous ? null : eventCount(tags['msg-param-sender-count']);
+      const level = tier ? `${tier} ` : '';
+      if(id.endsWith('mysterygift')) {
+        // A sender's total is separate from the size of this batch.
+        const count = eventCount(tags['msg-param-mass-gift-count']);
+        const gifts = count ? quantity(count, level + 'sub') : level + 'subs';
+        summary = `${giver} gifted ${gifts} to the community.`;
+      } else {
+        summary = `${giver} gifted a ${duration ? `${duration}-month ` : ''}${level}sub to ${recipient}.`;
+      }
+      if(total) summary += ` ${quantity(total, 'gifted sub')} in total.`;
+      break;
+    }
+    case 'raid': {
+      const viewers = eventCount(tags['msg-param-viewerCount'], tags['msg-param-viewer-count']);
+      summary = viewers ? `${name} is raiding with ${quantity(viewers, 'viewer')}.` : system || `${name} is raiding.`;
+      break;
+    }
+    case 'modiversary': {
+      const months = eventCount(tags['msg-param-months']);
+      summary = months ? `${name} has been a moderator for ${quantity(months, 'month')}.`
+        : system || `${name} shared a moderator anniversary.`;
+      break;
+    }
+    case 'bitsbadgetier': {
+      const threshold = eventCount(tags['msg-param-threshold']);
+      summary = threshold ? `${name} earned the ${threshold} Bits badge.` : system || `${name} earned a Bits badge.`;
+      break;
+    }
+    default: {
+      const notices = {
+        giftpaidupgrade: 'continued their gifted sub',
+        anongiftpaidupgrade: 'continued an anonymous gifted sub',
+        primepaidupgrade: 'upgraded from Prime to a paid sub',
+        ritual: 'sent a ritual message',
+        announcement: 'posted a chat announcement',
+        rewardgift: 'triggered a reward gift',
+        communitypayforward: 'paid a sub forward',
+        standardpayforward: 'paid a sub forward',
+      };
+      summary = system || `${name} ${notices[id] || 'shared a chat notification'}.`;
+    }
+  }
+  return fallbackText ? `${summary} ${fallbackText}`.trim() : summary;
 }
 
 function firstPresent(...values) {
@@ -3027,6 +3107,7 @@ function formatKickEventSummary(eventName, payload = {}) {
   const sender = firstPresent(
     payload?.gifter_username,
     payload?.sender?.username,
+    usernameFrom(payload?.subscriber),
     payload?.username,
     usernameFrom(payload?.user),
     payload?.banned_by?.username,
@@ -3035,16 +3116,10 @@ function formatKickEventSummary(eventName, payload = {}) {
   const giftedUsernames = Array.isArray(payload?.gifted_usernames) ? payload.gifted_usernames : [];
   const luckyUsernames = Array.isArray(payload?.usernames) ? payload.usernames : [];
   const recipients = Array.isArray(payload?.recipients) ? payload.recipients : [];
-  const count = firstPresent(
-    giftedUsernames.length || null,
-    luckyUsernames.length || null,
-    recipients.length || null,
-    payload?.gifted_quantity,
-    payload?.gift_count,
-    payload?.quantity,
-    payload?.total,
-    payload?.count,
-    payload?.amount
+  const count = eventCount(
+    payload?.gifted_quantity, payload?.gift_count, payload?.quantity,
+    giftedUsernames.length, luckyUsernames.length, recipients.length,
+    payload?.count, payload?.amount, payload?.total
   );
   // What was redeemed, when the event says so. Kick spells the field
   // differently depending on which of its redemption events fired, and a row
@@ -3059,33 +3134,40 @@ function formatKickEventSummary(eventName, payload = {}) {
     usernameFrom(payload?.recipient),
     usernameFrom(payload?.target),
     usernameFrom(recipients[0]),
-    giftedUsernames[0],
-    luckyUsernames[0]
+    usernameFrom(giftedUsernames[0]),
+    usernameFrom(luckyUsernames[0])
   );
-  const map = {
-    'App\\Events\\SubscriptionEvent': `${sender} subscribed.`,
-    'App\\Events\\ChannelSubscriptionEvent': `${sender} subscribed.`,
-    'App\\Events\\ResubscriptionEvent': `${sender} resubscribed.`,
-    'App\\Events\\GiftedSubscriptionsEvent': `${sender} gifted ${count || '?'} subs${recipient && count === 1 ? ` to ${recipient}` : ''}.`,
-    'App\\Events\\SubscriptionGiftedEvent': `${sender} gifted a sub${recipient ? ` to ${recipient}` : ''}.`,
-    'App\\Events\\LuckyUsersWhoGotGiftSubscriptionsEvent': `${sender} gifted ${count || '?'} subs${luckyUsernames.length ? ` to ${luckyUsernames.slice(0, 3).join(', ')}${luckyUsernames.length > 3 ? ', and more' : ''}` : ''}.`,
-    'App\\Events\\GiftsLeaderboardUpdated': `${sender} gifted ${count || '?'} subs.`,
-    'App\\Events\\ChatroomClearEvent': 'Chat was cleared by a moderator.',
-    'App\\Events\\HypeTrainEvent': `Hype Train update${count ? ` (${count})` : ''}.`,
-    'App\\Events\\HypeTrainStartedEvent': `${sender} started a Hype Train!`,
-    'App\\Events\\HypeTrainProgressEvent': `Hype Train progress${count ? `: ${count}` : ''}.`,
-    'App\\Events\\HypeTrainEndedEvent': 'Hype Train ended.',
-    'App\\Events\\BitsEvent': `${sender} cheered${count ? ` ${count} bits` : ''}.`,
-    'App\\Events\\ChannelPointsRedeemedEvent': `${sender} redeemed ${rewardTitle || 'channel points'}.`,
-    'App\\Events\\RewardRedeemedEvent': `${sender} redeemed ${rewardTitle || 'a reward'}.`,
-    'App\\Events\\StreamHostEvent': `${sender} is hosting the channel.`,
-    'App\\Events\\PollUpdateEvent': 'Poll updated.',
-  };
-  if(map[eventName]) return map[eventName];
-  if(shortName.includes('Gift') && shortName.includes('Subscription')) {
-    return `${sender} gifted ${count || 1} sub${Number(count) === 1 ? '' : 's'}${recipient && Number(count) === 1 ? ` to ${recipient}` : ''}.`;
+  if(shortName === 'GiftsLeaderboardUpdated' || (shortName.includes('Gift') && shortName.includes('Subscription'))) {
+    const single = shortName === 'SubscriptionGifted' || !!recipient;
+    const gifts = count ? quantity(count, 'sub') : single ? 'a sub' : 'subs';
+    const names = luckyUsernames.slice(0, 3).map(usernameFrom).filter(Boolean);
+    const target = names.length ? names.join(', ') + (luckyUsernames.length > 3 ? ', and more' : '')
+      : !count || count === 1 ? recipient : null;
+    return `${sender} gifted ${gifts}${target ? ` to ${target}` : ''}.`;
   }
-  if(shortName.includes('Subscription')) return `${sender} subscribed.`;
+  if(/subscription/i.test(shortName)) {
+    const months = eventCount(payload?.months, payload?.cumulative_months, payload?.months_subscribed, payload?.duration);
+    const streak = eventCount(payload?.streak_months, payload?.streak);
+    return subscriptionSummary(sender, /resubscription/i.test(shortName) ? 'resubscribed' : 'subscribed', months, streak);
+  }
+  if(shortName === 'KicksGifted') {
+    const amount = eventCount(payload?.gift?.amount);
+    return `${sender} sent ${payload?.gift?.name || 'a gift'}${amount ? ` (${quantity(amount, 'Kick')})` : ''}.`;
+  }
+  const viewers = eventCount(payload?.number_viewers, payload?.viewer_count);
+  const map = {
+    ChatroomClear: 'Chat was cleared by a moderator.',
+    HypeTrain: `Hype Train update${count ? ` (${count})` : ''}.`,
+    HypeTrainStarted: `${sender} started a Hype Train!`,
+    HypeTrainProgress: `Hype Train progress${count ? ` (${count})` : ''}.`,
+    HypeTrainEnded: 'Hype Train ended.',
+    Bits: `${sender} cheered${count ? ` ${quantity(count, 'bit')}` : ''}.`,
+    ChannelPointsRedeemed: `${sender} redeemed ${rewardTitle || 'channel points'}.`,
+    RewardRedeemed: `${sender} redeemed ${rewardTitle || 'a reward'}.`,
+    StreamHost: `${sender} is hosting the channel${viewers ? ` with ${quantity(viewers, 'viewer')}` : ''}.`,
+    PollUpdate: 'Poll updated.',
+  };
+  if(map[shortName]) return map[shortName];
   // Housekeeping events are not worth a row in the feed: they are bookkeeping
   // the socket does for the site's own widgets, and each one that gets through
   // reads as "Someone triggered ChatroomUpdated" over and over.
@@ -3746,9 +3828,9 @@ function connectKick(channel, reconnectAttempt = 0) {
             const seconds = expires
               ? Math.max(1, Math.round((Date.parse(expires) - Date.now()) / 1000))
               : 0;
-            addEvent('kick', seconds
-              ? `${banned} was timed out for ${formatDuration(seconds)}.`
-              : `${banned} was banned.`);
+            const moderator = usernameFrom(payload?.banned_by);
+            const action = seconds ? `timed out for ${formatDuration(seconds)}` : 'banned';
+            addEvent('kick', `${banned} was ${action}${moderator ? ` by ${moderator}` : ''}.`);
           }
           return;
         }
@@ -3762,7 +3844,9 @@ function connectKick(channel, reconnectAttempt = 0) {
         if(msg.event !== 'App\\Events\\ChatMessageEvent') {
           if(S.channels.kick === channel && msg.event) {
             const summary = formatKickEventSummary(msg.event, payload || {});
-            if(summary) addEvent('kick', summary);
+            const body = payload?.user_input || payload?.message;
+            if(summary) addEvent('kick', summary, typeof body === 'string' && body.trim()
+              ? { body, emotes: Array.isArray(payload.emotes) ? payload.emotes : [] } : null);
           }
           return;
         }
@@ -3936,7 +4020,8 @@ function twitchEmoteSourceLabel(e) {
   if(e.emote_type === 'subscriptions') return 'Twitch Sub';
   if(e.emote_type === 'follower')      return 'Twitch Follow';
   if(e.emote_type === 'bitstier')      return 'Twitch Bits';
-  if(e.emote_type === 'globals' || e.owner_id === '0') return 'Twitch Global';
+  if(['channelpoints','rewards','hypetrain','prime','turbo','owl2019','twofactor','limitedtime'].includes(e.emote_type)) return 'Twitch Unlocked';
+  if(e.emote_type === 'globals' || e.emote_type === 'smilies' || e.owner_id === '0') return 'Twitch Global';
   if(e.emote_type || e.owner_id !== undefined)         return 'Twitch';
   return null;
 }
@@ -3945,7 +4030,8 @@ function twitchEmoteSourceLabel(e) {
 function addTwitchEmote(e, fallbackSource, accessible = false) {
   if(!e?.name || !e?.id) return;
   if(accessible) S.twitchAccessibleEmotes.add(e.name);
-  const global = e.emote_type === 'globals' || e.owner_id === '0' || fallbackSource === 'Twitch Global';
+  const source = twitchEmoteSourceLabel(e) || fallbackSource || 'Twitch';
+  const global = source === 'Twitch Global' || fallbackSource === 'Twitch Global';
   S.nativeEmotes.twitch[e.name] = {
     id: String(e.id), ownerId: e.owner_id && e.owner_id !== '0' ? String(e.owner_id) : '',
     owner: global ? '' : e.owner_name || e.owner_login || (String(e.owner_id) === String(S.twitchBroadcasterId) ? S.channels.twitch : ''),
@@ -3953,7 +4039,7 @@ function addTwitchEmote(e, fallbackSource, accessible = false) {
     // 2.0 matches what the inline renderer uses, so the same emote is not
     // fetched at two different sizes.
     url: `https://static-cdn.jtvnw.net/emoticons/v2/${e.id}/default/dark/2.0`,
-    source: twitchEmoteSourceLabel(e) || fallbackSource || 'Twitch'
+    source
   };
 }
 
@@ -4049,8 +4135,7 @@ async function fetchTwitchChannelEmotes(broadcasterId) {
 }
 
 // User emotes — requires user:read:emotes scope. Returns EVERY emote the
-// authenticated user has permission to use across every channel they
-// subscribe to or follow, plus global + Turbo/Prime. Paginated.
+// authenticated user can use, including follower emotes for this broadcaster.
 async function fetchTwitchUserEmotes() {
   const token    = S.tokens.twitch;
   const clientId = TWITCH_CLIENT_ID || extractClientId(CFG.twitch.url);
@@ -4060,28 +4145,32 @@ async function fetchTwitchUserEmotes() {
   let cursor = '';
   let total  = 0;
   const availableNames = new Set();
+  const broadcasterId = S.twitchBroadcasterId;
+  const params = new URLSearchParams({ user_id: S.twitchUserId });
+  if(broadcasterId) params.set('broadcaster_id', broadcasterId);
   try {
     do {
-      const qs = `user_id=${S.twitchUserId}${cursor ? `&after=${cursor}` : ''}`;
-      const res = await fetch(`https://api.twitch.tv/helix/chat/emotes/user?${qs}`, { headers });
+      if(cursor) params.set('after', cursor);
+      const res = await fetch(`https://api.twitch.tv/helix/chat/emotes/user?${params}`, { headers });
       if(!res.ok) {
         console.warn('Twitch user emotes fetch failed:', res.status);
         return;
       }
       const data = await res.json();
-      if(S.tokens.twitch !== token) return;
+      if(S.tokens.twitch !== token || S.twitchBroadcasterId !== broadcasterId) return;
       (data.data || []).forEach(e => { availableNames.add(e.name); addTwitchEmote(e, undefined, true); total++; });
       cursor = data.pagination?.cursor || '';
     } while(cursor);
     S.twitchAccessibleEmotes = availableNames;
     Object.entries(S.nativeEmotes.twitch).forEach(([name,emote]) => { emote.selectable = emote.source === 'Twitch Global' || availableNames.has(name); });
-    await resolveTwitchEmoteOwners(token, clientId);
-    refreshEmotePickerIfOpen();
-    console.log(`Twitch: loaded ${total} user-accessible emotes (subs/follows/global)`);
-    if(total > 0) {
-      addSys(`Loaded ${total} of your Twitch emotes (subs, follows, global)`);
+    // Owner names only affect grouping. A failed lookup must not hide new emotes.
+    try {
+      await resolveTwitchEmoteOwners(token, clientId);
+    } finally {
       refreshEmotePickerIfOpen();
     }
+    console.log(`Twitch: loaded ${total} user-accessible emotes (subs/follows/global)`);
+    if(total > 0) addSys(`Loaded ${total} of your Twitch emotes (subs, follows, global)`);
   } catch(e) {
     console.warn('Twitch user emotes error:', e.message);
   }
@@ -5527,8 +5616,6 @@ if(window.ResizeObserver) {
 }
 window.addEventListener('resize', renderQuickEmotes);
 
-const EMOTE_PICKER_PER_GROUP = 250;
-
 // Renders the grid body only, so typing in the search box does not rebuild the
 // search input (and lose focus).
 function renderEmotePickerBody(query = '') {
@@ -5538,36 +5625,51 @@ function renderEmotePickerBody(query = '') {
   // Index by position in AC.items, which is what applyAutocomplete() reads.
   AC.items = matches;
 
-  const groups = ChatFeatures.groups(matches, emotePreferences.favorites, '');
+  const sections = ChatFeatures.groups(matches, emotePreferences.favorites, '', S.channels, S.twitchBroadcasterId);
   const countEl = document.getElementById('emote-count');
   if(countEl) countEl.textContent = `${matches.length}`;
 
   const body = document.getElementById('emote-results');
   if(!body) return;
 
+  const jump = document.getElementById('emote-jump');
+  const options = ['<option value="">Jump to section</option>'];
+  const channels = [];
+  jump.disabled = !sections.length;
   if(!matches.length) {
+    jump.innerHTML = options[0];
     body.innerHTML = `<div class="ac-more">No emotes match "${escapeHtml(query)}"</div>`;
     return;
   }
 
-  body.innerHTML = groups.map(group => {
-    const source = group.label;
-    const entries = group.items.map(item => ({ item, index: matches.indexOf(item) }));
-    const shown = entries.slice(0, EMOTE_PICKER_PER_GROUP);
-    const hidden = entries.length - shown.length;
-    return `<div class="ac-header">${escapeHtml(source)} (${entries.length})</div>`
-      + `<div style="display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;">`
-      + shown.map(({ item, index }) =>
-          // No `title`: the hover preview names it, at a size worth looking at,
-          // and the browser's tooltip appears on the same pause in the same
-          // place with less in it.
-          `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
-          + `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy">`
-          + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`
-        ).join('')
-      + `</div>`
-      + (hidden > 0 ? `<div class="ac-more">+${hidden} more — type to search</div>` : '');
+  // Groups reorder the buttons. Keep their original selection indices in one pass.
+  const indices = new Map(matches.map((item, index) => [item, index]));
+  function renderChoice(item) {
+    const index = indices.get(item);
+    return `<div class="emote-choice"><button type="button" class="emote-grid-item" data-index="${index}" aria-label="Insert ${escapeHtml(item.name)} (${escapeHtml(item.platform)})">`
+      + `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" data-source="${escapeHtml(item.source)}" data-platform="${escapeHtml(item.platform)}" loading="lazy">`
+      + `</button><button type="button" class="emote-favorite" data-favorite="${index}" aria-label="Favorite ${escapeHtml(item.name)}" aria-pressed="${emotePreferences.favorites.includes(ChatFeatures.keyOf(item))}">★</button></div>`;
+  }
+
+  body.innerHTML = sections.map((section, i) => {
+    const id = `emote-section-${i}`;
+    const label = escapeHtml(section.label);
+    const count = section.groups.reduce((n, group) => n + group.items.length, 0);
+    options.push(`<option value="${id}">${label}</option>`);
+    return `<div class="ac-header" id="${id}" tabindex="-1">${label} (${count})</div>`
+      + section.groups.map((group, j) => {
+        let heading = '';
+        if(group.label) {
+          const channel = escapeHtml(group.label);
+          const anchor = `${id}-${j}`;
+          channels.push(`<option value="${anchor}">${channel}</option>`);
+          heading = `<div class="emote-channel" id="${anchor}" tabindex="-1">${channel} (${group.items.length})</div>`;
+        }
+        return heading + `<div class="emote-grid">${group.items.map(renderChoice).join('')}</div>`;
+      }).join('');
   }).join('');
+  if(channels.length) options.push(`<optgroup label="Channels">${channels.join('')}</optgroup>`);
+  jump.innerHTML = options.join('');
 }
 
 function toggleEmotePicker() {
@@ -5597,21 +5699,35 @@ function toggleEmotePicker() {
 
   popup.innerHTML = `<div class="ac-search-wrap">`
     + `<input class="ac-search" id="emote-search" type="text" placeholder="Search emotes..." autocomplete="off">`
+    + `<select class="emote-jump" id="emote-jump" aria-label="Jump to emote section or channel"></select>`
     + `<span class="ac-count"><span id="emote-count">${items.length}</span> emotes</span>`
     + `</div><div id="emote-results"></div>`;
 
   renderEmotePickerBody('');
 
   const search = document.getElementById('emote-search');
-  search?.addEventListener('input', () => renderEmotePickerBody(search.value));
-  search?.addEventListener('keydown', e => {
-    if(e.key === 'Escape') { e.preventDefault(); closeAutocomplete(); document.getElementById('send-input').focus(); }
+  search.addEventListener('input', () => {
+    popup.scrollTop = 0;
+    renderEmotePickerBody(search.value);
   });
+  const jump = document.getElementById('emote-jump');
+  jump.addEventListener('change', () => {
+    const target = document.getElementById(jump.value);
+    if(!target) return;
+    // Keep the chosen heading visible below the sticky search row.
+    popup.scrollTop = target.offsetTop - search.parentElement.offsetHeight;
+    target.focus({ preventScroll: true });
+    jump.value = '';
+  });
+  popup.onkeydown = e => {
+    if(e.key === 'Escape') { e.preventDefault(); closeAutocomplete(); document.getElementById('send-input').focus(); }
+  };
 
   positionPopup(popup);
   popup.style.display = 'block';
   popup.classList.add('visible');
-  search?.focus();
+  popup.scrollTop = 0;
+  search.focus();
 }
 
 // Positions the autocomplete popup just above the send bar

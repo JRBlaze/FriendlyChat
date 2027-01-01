@@ -97,9 +97,10 @@ describe('perf: throughput', () => {
     const ms = timed(() => a.click('#emote-btn'));
     assert(ms < 4000, `emote picker took ${ms.toFixed(0)}ms to open`);
     assertEqual(a.$('#emote-count').textContent, '6000');
-    // Only a slice is rendered up front; the rest is reachable through search.
-    assert(a.$$('#emote-results .emote-grid-item').length <= 250, 'picker should cap what it renders');
-    assertIncludes(a.$('#emote-results').textContent, 'more — type to search');
+    // A blank search exposes the entire catalog, including the last entry.
+    assertEqual(a.$$('#emote-results .emote-grid-item').length, 6000);
+    assertEqual(a.$('#emote-results [data-index="5999"] img').alt, 'emote5999');
+    assertNotIncludes(a.$('#emote-results').textContent, 'type to search');
 
     const searchMs = timed(() => a.type('#emote-search', 'emote4242'));
     assert(searchMs < 1500, `emote search took ${searchMs.toFixed(0)}ms`);

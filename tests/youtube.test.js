@@ -198,6 +198,20 @@ describe('youtube: chat parsing', () => {
     assertEqual(mem.runs[0].text, 'Welcome to the channel!');
   });
 
+  it('keeps membership months and level alongside the viewer comment', () => {
+    const membership = renderer => ({ addChatItemAction: { item: { liveChatMembershipItemRenderer: renderer } } });
+    const { messages } = yt.parseChatActions([
+      membership({ headerPrimaryText: { runs: [{ text: 'Member for ' }, { text: '18 months' }] },
+        headerSubtext: { simpleText: 'Gold' }, message: { runs: [{ text: 'Still here!' }] } }),
+      membership({ headerPrimaryText: 'Member for 2 years', headerSubtext: 'Member for 2 years' }),
+      membership({ message: { runs: [{ text: 'Hello' }] } }),
+      membership({}),
+    ]);
+    assertEqual(messages.map(m => m.runs.map(r => r.text).join('')), [
+      'Member for 18 months · Gold · Still here!', 'Member for 2 years', 'Hello', 'became a member',
+    ]);
+  });
+
   it('collects deletions by message id and by author', () => {
     assertEqual(parsed.removals[0], { id: 'msg-1', author: null });
     assertEqual(parsed.removals[1], { id: null, authorChannelId: 'UCspender' });
